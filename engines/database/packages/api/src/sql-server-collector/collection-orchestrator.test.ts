@@ -122,7 +122,17 @@ beforeEach(async () => {
 
   mockRunSqlInline.mockResolvedValue(makeSuccessResult());
   mockRunSqlFile.mockResolvedValue(makeSuccessResult());
-  mockMergeCsvFiles.mockResolvedValue('/tmp/merged.csv');
+  // Write a one-row merged CSV the way the real merger does, so the
+  // connections' files can be combined.
+  mockMergeCsvFiles.mockImplementation(async (outputDir: string) => {
+    const file = path.join(outputDir, 'sqlserver_collection_merged.csv');
+    await fs.mkdir(outputDir, { recursive: true });
+    await fs.writeFile(
+      file,
+      `dbIdentifier,clusterName\nDB_${path.basename(outputDir).slice(0, 8)},host\n`,
+    );
+    return file;
+  });
 
   const mod = await import('./collection-orchestrator.js');
   startCollection = mod.startCollection;
@@ -154,7 +164,11 @@ async function waitForCompletion(
   for (let i = 0; i < maxAttempts; i++) {
     try {
       const state = await readCollectionTaskState(token);
-      if (state.status === 'completed' || state.status === 'failed') {
+      if (
+        state.status === 'completed' ||
+        state.status === 'partial' ||
+        state.status === 'failed'
+      ) {
         return;
       }
     } catch {
@@ -347,8 +361,44 @@ describe('task state lifecycle', () => {
     await waitForCompletion(TOKEN);
 
     const state = await readCollectionTaskState(TOKEN);
-    expect(state.status).toBe('failed');
+    expect(state.status).toBe('partial');
     const statuses = state.connections.map((c) => c.status).sort();
     expect(statuses).toEqual(['completed', 'failed']);
+
+    // The completed connection's databases are still offered for import.
+    const completed = state.connections.find((c) => c.status === 'completed');
+    const csv = await fs.readFile(state.csvFilePath!, 'utf-8');
+    expect(csv.split('\n')[0]).toBe(
+      'dbIdentifier,clusterName,collectorConnectionId',
+    );
+    expect(csv).toContain(`,${completed!.connectionId}\n`);
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.status).toBe('success');
+    expect(body.output.failedConnections).toHaveLength(1);
+  });
+
+  it('combines the databases of every connection into one CSV', async () => {
+    mockGetConnection.mockImplementation((id: string) =>
+      Promise.resolve(makeConnectionConfig(id)),
+    );
+    mockGetCredentials.mockResolvedValue(makeCredentials());
+    mockDiscoverEnvironment.mockResolvedValue(makeEnvironment());
+
+    await startCollection(TOKEN, MIGRATION_ID, CALLBACK_URL, [
+      CONNECTION_ID,
+      CONNECTION_ID_2,
+    ]);
+    await waitForCompletion(TOKEN);
+
+    const state = await readCollectionTaskState(TOKEN);
+    expect(state.status).toBe('completed');
+    const rows = (await fs.readFile(state.csvFilePath!, 'utf-8'))
+      .trim()
+      .split('\n')
+      .slice(1);
+    expect(rows.map((r) => r.split(',').at(-1))).toEqual([
+      CONNECTION_ID,
+      CONNECTION_ID_2,
+    ]);
   });
 });

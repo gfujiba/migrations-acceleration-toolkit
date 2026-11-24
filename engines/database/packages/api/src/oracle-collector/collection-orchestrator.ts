@@ -18,6 +18,7 @@ import {
 import { discoverEnvironment } from './environment-discovery.js';
 import { mergeCsvFiles } from './csv-merger.js';
 import { assertCallbackUrlAllowed } from '../utils/callback-url.js';
+import { combineConnectionCsvs } from '../utils/combine-collection-csvs.js';
 import { formatSqlErrors } from '../utils/errors.js';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -171,11 +172,17 @@ function buildPdbConnectString(
 
 // ─── Output Directory ───────────────────────────────────────────────────────
 
+/** The file the connections' CSVs are combined into, one per collection. */
+const COMBINED_FILENAME = 'collection.csv';
+
+/** The directory of one collection, holding a directory per connection. */
+function getCollectionDir(token: string): string {
+  return path.join(DATA_DIR, 'oracle-collections', sanitizeToken(token));
+}
+
 function getOutputDir(token: string, connectionId: string): string {
   return path.join(
-    DATA_DIR,
-    'oracle-collections',
-    sanitizeToken(token),
+    getCollectionDir(token),
     connectionId.replace(/[^a-zA-Z0-9\-_]/g, ''),
   );
 }
@@ -474,57 +481,71 @@ async function runCollection(
     clearInterval(progressInterval);
     progressInterval = undefined;
 
-    // Determine final state
-    const allCompleted = taskState.connections.every(
+    // Determine final state. The databases of every connection that
+    // completed are combined into one CSV, so a connection that failed does
+    // not keep the others' databases out of the import.
+    const completed = taskState.connections.filter(
       (c) => c.status === 'completed',
     );
-    const anyCompleted = taskState.connections.some(
-      (c) => c.status === 'completed',
+    const failed = taskState.connections.filter(
+      (c) => c.status !== 'completed',
     );
 
-    // Find the merged CSV path from the first completed connection
     let csvFilePath: string | null = null;
-    if (anyCompleted) {
-      const firstCompleted = taskState.connections.find(
-        (c) => c.status === 'completed',
+    if (completed.length > 0) {
+      csvFilePath = await combineConnectionCsvs(
+        completed.map((c) => ({
+          connectionId: c.connectionId,
+          filePath: path.join(
+            getOutputDir(token, c.connectionId),
+            'oracle_collection_merged.csv',
+          ),
+        })),
+        path.join(getCollectionDir(token), COMBINED_FILENAME),
       );
-      if (firstCompleted) {
-        const completedDir = getOutputDir(token, firstCompleted.connectionId);
-        csvFilePath = path.join(completedDir, 'oracle_collection_merged.csv');
-      }
     }
+
+    const status =
+      failed.length === 0
+        ? 'completed'
+        : completed.length > 0
+          ? 'partial'
+          : 'failed';
 
     taskState = {
       ...taskState,
-      status: allCompleted ? 'completed' : 'failed',
-      progress: allCompleted ? 100 : calculateProgress(taskState.connections),
+      status,
+      progress:
+        status === 'failed' ? calculateProgress(taskState.connections) : 100,
       csvFilePath,
       completedAt: new Date().toISOString(),
     };
 
     await persistState();
 
-    console.log(
-      `[OracleCollector] Collection ${allCompleted ? 'completed' : 'partially failed'} for token ${token}`,
-    );
+    console.log(`[OracleCollector] Collection ${status} for token ${token}`);
 
     // Fire callback
     try {
-      const callbackBody = allCompleted
-        ? {
-            token,
-            status: 'success',
-            output: { csvFilePath },
-          }
-        : {
-            token,
-            status: 'failure',
-            error: {
-              code: 'COLLECTION_PARTIAL_FAILURE',
-              message: 'One or more connections failed during collection',
-              timestamp: new Date().toISOString(),
-            },
-          };
+      const callbackBody =
+        completed.length > 0
+          ? {
+              token,
+              status: 'success',
+              output: {
+                csvFilePath,
+                failedConnections: failed.map((c) => c.connectionName),
+              },
+            }
+          : {
+              token,
+              status: 'failure',
+              error: {
+                code: 'COLLECTION_PARTIAL_FAILURE',
+                message: 'Every connection failed during collection',
+                timestamp: new Date().toISOString(),
+              },
+            };
 
       const response = await fetch(callback, {
         method: 'POST',

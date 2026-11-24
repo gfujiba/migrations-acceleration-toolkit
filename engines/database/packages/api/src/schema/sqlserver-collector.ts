@@ -324,8 +324,10 @@ export const CollectionTaskStateSchema = z.object({
   token: z.string().describe('Task token'),
   migrationId: z.string().describe('Migration identifier'),
   status: z
-    .enum(['pending', 'running', 'completed', 'failed'])
-    .describe('Overall task status'),
+    .enum(['pending', 'running', 'completed', 'partial', 'failed'])
+    .describe(
+      'Overall task status. partial: some connections completed and some failed; the CSV holds the completed ones.',
+    ),
   progress: z.number().min(0).max(100).describe('Overall progress percentage'),
   connections: z
     .array(CollectionConnectionStateSchema)
@@ -358,7 +360,7 @@ export type ICollectionProgressInput = z.TypeOf<
 
 export const CollectionProgressUpdateSchema = z.object({
   status: z
-    .enum(['pending', 'running', 'completed', 'failed'])
+    .enum(['pending', 'running', 'completed', 'partial', 'failed'])
     .describe('Current task status'),
   progress: z.number().min(0).max(100).describe('Overall progress percentage'),
   connections: z

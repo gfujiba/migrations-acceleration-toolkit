@@ -286,7 +286,11 @@ export const collectionProgress = publicProcedure
 
       yield update;
 
-      if (state.status === 'completed' || state.status === 'failed') {
+      if (
+        state.status === 'completed' ||
+        state.status === 'partial' ||
+        state.status === 'failed'
+      ) {
         return;
       }
 

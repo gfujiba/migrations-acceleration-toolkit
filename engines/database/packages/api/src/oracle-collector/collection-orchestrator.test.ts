@@ -38,7 +38,9 @@ vi.mock('./environment-discovery.js', () => ({
   discoverEnvironment: (...args: unknown[]) => mockDiscoverEnvironment(...args),
 }));
 
-vi.mock('./csv-merger.js', () => ({
+// Only the merge is mocked; combining connections' CSVs uses the real parser.
+vi.mock('./csv-merger.js', async (importActual) => ({
+  ...(await importActual<typeof import('./csv-merger.js')>()),
   mergeCsvFiles: (...args: unknown[]) => mockMergeCsvFiles(...args),
 }));
 
@@ -159,7 +161,17 @@ beforeEach(async () => {
   );
   mockRunSqlInline.mockResolvedValue(makeSuccessResult());
   mockRunSqlFile.mockResolvedValue(makeSuccessResult());
-  mockMergeCsvFiles.mockResolvedValue('/tmp/merged.csv');
+  // Write a one-row merged CSV the way the real merger does, so the
+  // connections' files can be combined.
+  mockMergeCsvFiles.mockImplementation(async (outputDir: string) => {
+    const file = path.join(outputDir, 'oracle_collection_merged.csv');
+    await fs.mkdir(outputDir, { recursive: true });
+    await fs.writeFile(
+      file,
+      `dbIdentifier,clusterName\nDB_${path.basename(outputDir).slice(0, 8)},host\n`,
+    );
+    return file;
+  });
 
   const mod = await import('./collection-orchestrator.js');
   startCollection = mod.startCollection;
@@ -550,15 +562,47 @@ describe('multiple connections', () => {
     await waitForCompletion(TOKEN);
 
     const state = await readCollectionTaskState(TOKEN);
-    expect(state.status).toBe('failed');
+    expect(state.status).toBe('partial');
     expect(state.connections[0].status).toBe('completed');
     expect(state.connections[1].status).toBe('failed');
     expect(state.connections[1].errors.length).toBeGreaterThan(0);
 
-    // Verify partial failure callback
+    // Only the completed connection's databases are in the CSV
+    const rows = (await fs.readFile(state.csvFilePath!, 'utf-8'))
+      .trim()
+      .split('\n')
+      .slice(1);
+    expect(rows.map((r) => r.split(',').at(-1))).toEqual([CONNECTION_ID]);
+
+    // The callback reports success with the connection that failed
     const callBody = JSON.parse(mockFetch.mock.calls[0][1].body);
-    expect(callBody.status).toBe('failure');
-    expect(callBody.error.code).toBe('COLLECTION_PARTIAL_FAILURE');
+    expect(callBody.status).toBe('success');
+    expect(callBody.output.failedConnections).toEqual(['conn-2']);
+  });
+
+  it('combines the databases of every connection into one CSV', async () => {
+    mockGetConnection.mockImplementation((id: string) =>
+      Promise.resolve(makeConnectionConfig(id, { name: id })),
+    );
+    mockGetCredentials.mockResolvedValue(makeCredentials());
+    mockDiscoverEnvironment.mockResolvedValue(makeNonCdbEnvironment());
+
+    await startCollection(TOKEN, MIGRATION_ID, CALLBACK_URL, [
+      CONNECTION_ID,
+      CONNECTION_ID_2,
+    ]);
+    await waitForCompletion(TOKEN);
+
+    const state = await readCollectionTaskState(TOKEN);
+    expect(state.status).toBe('completed');
+    const lines = (await fs.readFile(state.csvFilePath!, 'utf-8'))
+      .trim()
+      .split('\n');
+    expect(lines[0]).toBe('dbIdentifier,clusterName,collectorConnectionId');
+    expect(lines.slice(1).map((r) => r.split(',').at(-1))).toEqual([
+      CONNECTION_ID,
+      CONNECTION_ID_2,
+    ]);
   });
 });
 
