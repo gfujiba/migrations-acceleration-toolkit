@@ -7,7 +7,12 @@ import type { IInventoryRecord } from './inventory.js';
 
 // ─── Revision History Schemas ────────────────────────────────────────────────
 
-export const EditSourceSchema = z.enum(['manual', 'file_upload', 'assessment']);
+export const EditSourceSchema = z.enum([
+  'manual',
+  'file_upload',
+  'collector_import',
+  'assessment',
+]);
 export type EditSource = z.TypeOf<typeof EditSourceSchema>;
 
 export const FieldChangeEntrySchema = z.object({

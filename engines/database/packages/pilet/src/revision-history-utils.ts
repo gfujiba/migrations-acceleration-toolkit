@@ -48,6 +48,8 @@ export function getEditSourceLabel(source: EditSource): string {
       return 'Assessment results';
     case 'file_upload':
       return 'File upload';
+    case 'collector_import':
+      return 'Data collector import';
     default:
       return String(source);
   }

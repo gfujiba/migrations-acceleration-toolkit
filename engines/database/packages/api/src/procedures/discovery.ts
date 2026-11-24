@@ -48,6 +48,7 @@ import {
   saveRevisionInScope,
 } from './inventory-io.js';
 import { computeFieldDiff } from '../schema/revision-history.js';
+import { mergeCollectedRecords } from './inventory-merge.js';
 import type { IRevisionMetadata } from '../schema/revision-history.js';
 import { loadStageEntities } from './inventory-entities.js';
 import { createTaskStateStore } from './task-state-store.js';
@@ -257,6 +258,15 @@ function applySqlServerQuestionnaireDefaults(
   return filled as IInventoryRecord;
 }
 
+/** The record fields a file with these headers sets: the mapped field of
+ * each known column, and each annotation column under its own name. */
+function suppliedFieldsOf(
+  headers: ReadonlyArray<string>,
+  defs: Record<string, { fieldName: string } | undefined>,
+): Set<string> {
+  return new Set(headers.filter((h) => h).map((h) => defs[h]?.fieldName ?? h));
+}
+
 /**
  * Parse CSV content into inventory records.
  * The CSV uses the "Field Name" column values from the spec as headers.
@@ -266,6 +276,7 @@ function parseCsv(csvContent: string): {
   records: IInventoryRecord[];
   errors: string[];
   renamed?: string[];
+  suppliedFields?: Set<string>;
 } {
   const errors: string[] = [];
   // Rows whose Database Identifier had its slash replaced, and the row and
@@ -404,7 +415,12 @@ function parseCsv(csvContent: string): {
     }
   }
 
-  return { records, errors, renamed };
+  return {
+    records,
+    errors,
+    renamed,
+    suppliedFields: suppliedFieldsOf(headers, CSV_FIELD_DEFS),
+  };
 }
 
 /**
@@ -415,6 +431,7 @@ function parseCsv(csvContent: string): {
 function parseSqlServerOnlyCsv(csvContent: string): {
   records: IInventoryRecord[];
   errors: string[];
+  suppliedFields?: Set<string>;
 } {
   const errors: string[] = [];
   // Strip BOM if present
@@ -580,7 +597,11 @@ function parseSqlServerOnlyCsv(csvContent: string): {
     }
   }
 
-  return { records, errors };
+  return {
+    records,
+    errors,
+    suppliedFields: suppliedFieldsOf(headers, SQLSERVER_CSV_FIELD_DEFS),
+  };
 }
 
 /**
@@ -593,6 +614,8 @@ export function parseInventoryCsv(csvContent: string): {
   errors: string[];
   /** Oracle rows whose Database Identifier had its slash replaced. */
   renamed?: string[];
+  /** The record fields the file has a column for. */
+  suppliedFields?: Set<string>;
 } {
   const cleanContent = csvContent.replace(/^\uFEFF/, '');
   const firstLine = cleanContent.split(/\r?\n/)[0] ?? '';
@@ -690,7 +713,7 @@ function sentencesOf(errors: string[]): string {
 export const uploadInventoryCsv = publicProcedure
   .input(UploadInventoryCsvInputSchema)
   .mutation(async (opts) => {
-    const { token, csvContent, fileName, comment } = opts.input;
+    const { token, csvContent, fileName, comment, mode } = opts.input;
 
     let taskState: IDiscoveryTaskState;
     try {
@@ -718,19 +741,54 @@ export const uploadInventoryCsv = publicProcedure
           taskState.currentRevisionId,
         );
         previousRecords = prevData.records;
-      } catch {
-        // No previous revision to diff against
+      } catch (error) {
+        // Without the previous revision there is nothing to diff against. A
+        // merge has nothing to merge into either, and saving the upload
+        // alone would drop every database already in the inventory.
+        if (mode === 'merge') {
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message:
+              'The current inventory could not be read, so the collected databases were not added to it. Try again.',
+            cause: error,
+          });
+        }
       }
     }
 
     // Parse CSV
-    const { records, errors, renamed } = parseInventoryCsv(csvContent);
+    const parsed = parseInventoryCsv(csvContent);
+    const { renamed } = parsed;
+    const errors = [...parsed.errors];
 
-    if (errors.length > 0 && records.length === 0) {
+    if (errors.length > 0 && parsed.records.length === 0) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: `CSV validation failed: ${sentencesOf(errors)}`,
       });
+    }
+
+    // A replace upload is the whole inventory. A merge adds the uploaded
+    // databases to it and updates those already there, keeping the rest.
+    let records = parsed.records;
+    let addedCount = records.length;
+    let updatedCount = 0;
+    if (mode === 'merge') {
+      const merged = mergeCollectedRecords(
+        previousRecords,
+        parsed.records,
+        parsed.suppliedFields ?? new Set(),
+      );
+      if (merged.addedCount + merged.updatedCount === 0) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `No database was imported: ${sentencesOf([...errors, ...merged.conflicts])}`,
+        });
+      }
+      records = merged.records;
+      addedCount = merged.addedCount;
+      updatedCount = merged.updatedCount;
+      errors.push(...merged.conflicts);
     }
 
     const scope = deriveInventoryScope(taskState.activityId);
@@ -784,7 +842,7 @@ export const uploadInventoryCsv = publicProcedure
     const metadata: IRevisionMetadata = {
       revisionId,
       timestamp: new Date().toISOString(),
-      editSource: 'file_upload',
+      editSource: mode === 'merge' ? 'collector_import' : 'file_upload',
       comment,
       recordChanges,
     };
@@ -800,6 +858,8 @@ export const uploadInventoryCsv = publicProcedure
     return {
       revisionId,
       recordCount: records.length,
+      addedCount,
+      updatedCount,
       warnings: errors.length > 0 ? errors : undefined,
       renamed: renamed && renamed.length > 0 ? renamed : undefined,
     };

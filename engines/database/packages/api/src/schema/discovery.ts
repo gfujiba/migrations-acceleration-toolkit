@@ -68,6 +68,12 @@ export const UploadInventoryCsvInputSchema = TaskTokenInputSchema.extend({
   csvContent: z.string().describe('CSV file content as string'),
   fileName: z.string().describe('Original file name'),
   comment: z.string().min(1).describe('Mandatory upload comment'),
+  mode: z
+    .enum(['replace', 'merge'])
+    .default('replace')
+    .describe(
+      'replace: the file is the whole inventory (a manual upload). merge: add the databases in the file and update those already there by Database Identifier, keeping the rest (a data collector import).',
+    ),
 });
 
 /**
