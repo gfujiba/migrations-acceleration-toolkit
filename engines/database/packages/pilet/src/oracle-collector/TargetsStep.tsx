@@ -141,6 +141,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
     {
       id: 'host',
       header: t('oracleCollector.userSetup.hostLabel'),
+      minWidth: 220,
       cell: (row) => (
         <Input
           value={row.endpoint.host}
@@ -156,6 +157,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
     {
       id: 'port',
       header: t('oracleCollector.userSetup.portLabel'),
+      minWidth: 130,
       cell: (row) => (
         <Input
           type="number"
@@ -171,6 +173,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
     {
       id: 'connectType',
       header: t('oracleCollector.userSetup.connectMethodLabel'),
+      minWidth: 176,
       cell: (row) => (
         <Select
           expandToViewport
@@ -192,6 +195,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
     {
       id: 'connectValue',
       header: t('collector.targets.serviceColumn'),
+      minWidth: 176,
       cell: (row) => (
         <Input
           value={row.endpoint.connectValue}
@@ -207,6 +211,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
     {
       id: 'userScope',
       header: t('oracleCollector.userSetup.userScopeLabel'),
+      minWidth: 190,
       cell: (row) => (
         <Select
           expandToViewport
@@ -228,6 +233,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
     {
       id: 'oracleVersion',
       header: t('oracleCollector.connection.oracleVersionLabel'),
+      minWidth: 200,
       cell: (row) => (
         <Select
           expandToViewport
@@ -251,6 +257,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
           {
             id: 'userCreation',
             header: t('collector.targets.creationColumn'),
+            minWidth: 150,
             cell: (row: OracleRow) => (
               <Select
                 expandToViewport
@@ -273,6 +280,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
           {
             id: 'dbaUsername',
             header: t('oracleCollector.userSetup.dbaUsernameLabel'),
+            minWidth: 176,
             cell: (row: OracleRow) =>
               creationOf(row) === 'manual' ? (
                 '-'
@@ -288,6 +296,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
           {
             id: 'dbaPassword',
             header: t('oracleCollector.userSetup.dbaPasswordLabel'),
+            minWidth: 176,
             cell: (row: OracleRow) =>
               creationOf(row) === 'manual' ? (
                 '-'

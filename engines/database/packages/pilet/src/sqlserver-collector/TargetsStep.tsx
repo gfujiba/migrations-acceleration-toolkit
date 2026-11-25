@@ -95,6 +95,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
     {
       id: 'host',
       header: t('sqlServerCollector.userSetup.hostLabel'),
+      minWidth: 240,
       cell: (row) => (
         <Input
           value={row.endpoint.host}
@@ -110,6 +111,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
     {
       id: 'port',
       header: t('sqlServerCollector.userSetup.portLabel'),
+      minWidth: 130,
       cell: (row) => (
         <Input
           type="number"
@@ -125,6 +127,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
     {
       id: 'instanceName',
       header: t('sqlServerCollector.userSetup.instanceLabel'),
+      minWidth: 200,
       cell: (row) => (
         <Input
           value={row.endpoint.instanceName}
@@ -141,6 +144,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
           {
             id: 'userCreation',
             header: t('collector.targets.creationColumn'),
+            minWidth: 150,
             cell: (row: SqlServerRow) => (
               <Select
                 expandToViewport
@@ -163,6 +167,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
           {
             id: 'adminUsername',
             header: t('sqlServerCollector.userSetup.adminUsernameLabel'),
+            minWidth: 176,
             cell: (row: SqlServerRow) =>
               creationOf(row) === 'manual' ? (
                 '-'
@@ -178,6 +183,7 @@ const TargetsStep: React.FC<TargetsStepProps> = ({
           {
             id: 'adminPassword',
             header: t('sqlServerCollector.userSetup.adminPasswordLabel'),
+            minWidth: 176,
             cell: (row: SqlServerRow) =>
               creationOf(row) === 'manual' ? (
                 '-'
