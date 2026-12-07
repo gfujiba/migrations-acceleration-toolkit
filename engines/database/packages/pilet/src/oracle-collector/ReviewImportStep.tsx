@@ -20,6 +20,7 @@ import {
   AWS_REGIONS,
   parseCsv,
   rowKeyOf,
+  placeOfRow,
   suggestIdentifier,
   type CollectionCsv,
   type CsvRow,
@@ -179,8 +180,10 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
   // ─── Review UI ────────────────────────────────────────────────────────────
 
   const totalCount = collectedCsv.rows.length;
-  const fromSeveralHosts =
-    new Set(collectedCsv.rows.map((row) => row.sourceHost ?? '')).size > 1;
+  // Shown when the rows came from more than one host or listener, so two
+  // same-named databases on one host read apart.
+  const fromSeveralPlaces =
+    new Set(collectedCsv.rows.map((row) => placeOfRow(row))).size > 1;
 
   const conflictText = (conflict: IdentifierConflict): string =>
     conflict.kind === 'duplicate'
@@ -222,7 +225,8 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
               if (!conflict && edited === undefined) {
                 return item.dbIdentifier || '-';
               }
-              const suggestion = suggestIdentifier(item);
+              const suggestion =
+                conflict?.suggestion ?? suggestIdentifier(item);
               return (
                 <SpaceBetween size="xxs">
                   <Input
@@ -250,12 +254,12 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
               );
             },
           },
-          ...(fromSeveralHosts
+          ...(fromSeveralPlaces
             ? [
                 {
                   id: 'sourceHost',
                   header: t('collector.review.sourceHostColumn'),
-                  cell: (item: CsvRow) => item.sourceHost || '-',
+                  cell: (item: CsvRow) => placeOfRow(item) || '-',
                 },
               ]
             : []),

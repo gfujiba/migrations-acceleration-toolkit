@@ -145,26 +145,41 @@ export function identifierKey(dbIdentifier: string): string {
 export interface ExistingDatabase {
   dbIdentifier: string;
   sourceHost?: string;
+  sourcePort?: number;
   cdbName?: string;
 }
 
-/** Why a row cannot be imported under its identifier. */
+/**
+ * Why a row cannot be imported under its identifier, with the rename to
+ * offer for it.
+ */
 export type IdentifierConflict =
   /** Another row of this collection has the same resource name. */
-  | { kind: 'duplicate'; other: string }
+  | { kind: 'duplicate'; other: string; suggestion: string }
   /** A different database already in the inventory has it. */
-  | { kind: 'existing'; other: string };
+  | { kind: 'existing'; other: string; suggestion: string };
 
 function differs(a: string | undefined, b: string | undefined): boolean {
   if (!a?.trim() || !b?.trim()) return false;
   return a.trim().toLowerCase() !== b.trim().toLowerCase();
 }
 
+/** Ports differ only when both are known; one imported before ports were
+ * recorded matches any. */
+function portDiffers(
+  a: string | number | undefined,
+  b: string | number | undefined,
+): boolean {
+  const x = a === undefined ? '' : String(a).trim();
+  const y = b === undefined ? '' : String(b).trim();
+  return x !== '' && y !== '' && x !== y;
+}
+
 /**
  * The rows, by `rowKeyOf`, whose identifier (after `dbIdentifierEdits`) the
  * import would refuse: one another row of the collection also gives, or one a
  * different database already in the inventory has. The same database on the
- * same host and CDB is not a clash; the import updates it.
+ * same host, port and CDB is not a clash; the import updates it.
  */
 export function findIdentifierConflicts({
   rows,
@@ -193,6 +208,7 @@ export function findIdentifierConflicts({
       conflicts.set(rowKeyOf(row, idColumn), {
         kind: 'duplicate',
         other: identifierOf(other),
+        suggestion: suggestIdentifier(row, other),
       });
     }
   }
@@ -209,25 +225,51 @@ export function findIdentifierConflicts({
     if (
       db.dbIdentifier !== identifier ||
       differs(db.sourceHost, row.sourceHost) ||
+      portDiffers(db.sourcePort, row.sourcePort) ||
       differs(db.cdbName, row.cdbName)
     ) {
-      conflicts.set(rowKey, { kind: 'existing', other: db.dbIdentifier });
+      conflicts.set(rowKey, {
+        kind: 'existing',
+        other: db.dbIdentifier,
+        suggestion: suggestIdentifier(row),
+      });
     }
   }
   return conflicts;
 }
 
-/**
- * A rename to offer for a row whose identifier clashes: `<CDB>_<PDB>` for a
- * pluggable database, `<host>_<name>` otherwise, using the first label of the
- * host name.
- */
-export function suggestIdentifier(row: CsvRow): string {
+function baseSuggestion(row: CsvRow): string {
   const name = row[ORACLE_ID_COLUMN] ?? '';
   const cdb = row.cdbName?.trim();
   if (cdb && cdb.toLowerCase() !== name.toLowerCase()) return `${cdb}_${name}`;
   const host = (row.sourceHost || row.clusterName || '').split('.')[0].trim();
   return host ? `${host}_${name}` : name;
+}
+
+/**
+ * A rename to offer for a row whose identifier clashes: `<CDB>_<PDB>` for a
+ * pluggable database, `<host>_<name>` otherwise, using the first label of the
+ * host name. When `other`, the row it clashes with in the same collection,
+ * would be offered the same name (two instances of one host whose CDBs share
+ * a name), the row's port is added: `<CDB>_<PDB>_<port>`.
+ */
+export function suggestIdentifier(row: CsvRow, other?: CsvRow): string {
+  const base = baseSuggestion(row);
+  if (
+    other &&
+    identifierKey(baseSuggestion(other)) === identifierKey(base) &&
+    portDiffers(row.sourcePort, other.sourcePort)
+  ) {
+    return `${base}_${String(row.sourcePort).trim()}`;
+  }
+  return base;
+}
+
+/** Where a row was collected from: `host:port`, or the host alone. */
+export function placeOfRow(row: CsvRow): string {
+  const host = row.sourceHost?.trim() ?? '';
+  const port = row.sourcePort?.trim() ?? '';
+  return host && port ? `${host}:${port}` : host;
 }
 
 // ─── Import payload ───────────────────────────────────────────────────────────

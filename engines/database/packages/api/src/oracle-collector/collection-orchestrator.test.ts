@@ -335,7 +335,7 @@ describe('task state lifecycle', () => {
     expect(state.connections[0].status).toBe('completed');
   });
 
-  it('records the host it connected to as the Source host of what it collected', async () => {
+  it('records the host and port it connected to as the Source host and port of what it collected', async () => {
     mockGetConnection.mockResolvedValue(makeConnectionConfig());
     mockGetCredentials.mockResolvedValue(makeCredentials());
     mockDiscoverEnvironment.mockResolvedValue(makeNonCdbEnvironment());
@@ -346,6 +346,7 @@ describe('task state lifecycle', () => {
     expect(mockMergeCsvFiles).toHaveBeenCalledWith(
       expect.any(String),
       'db.example.com',
+      1521,
     );
   });
 

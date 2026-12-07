@@ -241,6 +241,26 @@ describe('mergeCsvFiles', () => {
     ]);
   });
 
+  it('writes the port the collector connected to into every row as sourcePort', async () => {
+    await writeFixture(
+      'dbhost01_orcl_oracle_instance_level_data.csv',
+      `${INSTANCE_HEADERS}\n${INSTANCE_ROW}\n`,
+    );
+    await writeFixture(
+      'dbhost01_orcl_pdb1_oracle_database_level_data.csv',
+      `${DB_HEADERS}\n${makeDbRow('PDB1')}\n`,
+    );
+
+    const merged = parseCsv(
+      await fs.readFile(await mergeCsvFiles(tmpDir, '10.0.1.5', 1522), 'utf-8'),
+    );
+
+    expect(merged.headers.slice(-2)).toEqual(['sourceHost', 'sourcePort']);
+    expect(merged.rows.map((row) => row.slice(-2))).toEqual([
+      ['10.0.1.5', '1522'],
+    ]);
+  });
+
   it('adds no sourceHost column when no host is given', async () => {
     await writeFixture(
       'dbhost01_orcl_oracle_instance_level_data.csv',

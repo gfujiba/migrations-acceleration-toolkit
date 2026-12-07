@@ -51,6 +51,13 @@ const ORACLE_FIELD_DOCS: Record<string, InventoryFieldDoc> = {
       'Host name or address MAT connects to for this database. Databases on the same host share one limit on Exports run at the same time, so write the same host the same way for each of them. Leave blank to treat the database as being on a host of its own.',
     example: 'source-ec2-a.example.internal',
   },
+  sourcePort: {
+    scope: 'Cluster',
+    purpose:
+      'Listener port MAT connects to for this database. The data collector fills it in. With the Source host and CDB name it tells apart two databases of the same name on one host, so a later collection does not overwrite one with the other. Leave blank if unknown.',
+    example: '1521',
+    range: '1 to 65535, or blank',
+  },
   cdbName: {
     scope: 'Cluster',
     purpose:

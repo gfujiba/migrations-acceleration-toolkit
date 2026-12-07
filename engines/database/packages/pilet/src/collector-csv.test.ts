@@ -15,6 +15,7 @@ import {
   parseCsv,
   rowKeyOf,
   serializeCsv,
+  placeOfRow,
   suggestIdentifier,
   type CollectionCsv,
 } from './collector-csv';
@@ -237,6 +238,7 @@ describe('findIdentifierConflicts', () => {
     expect(conflicts.get('conn-a:FREEPDB1')).toEqual({
       kind: 'duplicate',
       other: 'FREEPDB1',
+      suggestion: 'FREE_FREEPDB1',
     });
   });
 
@@ -268,8 +270,40 @@ describe('findIdentifierConflicts', () => {
     });
 
     expect([...conflicts]).toEqual([
-      ['conn-b:MATPDB2', { kind: 'existing', other: 'MATPDB2' }],
+      [
+        'conn-b:MATPDB2',
+        { kind: 'existing', other: 'MATPDB2', suggestion: 'FREE2_MATPDB2' },
+      ],
     ]);
+  });
+
+  it('flags a database on another port of the same host as a different one', () => {
+    const row = { ...PDB_A, sourcePort: '1522' };
+    const existing = (sourcePort?: number) => [
+      {
+        dbIdentifier: 'FREEPDB1',
+        sourceHost: 'host-a',
+        cdbName: 'FREE',
+        sourcePort,
+      },
+    ];
+
+    expect(
+      findIdentifierConflicts({ rows: [row], existing: existing(1521) }).get(
+        'conn-a:FREEPDB1',
+      ),
+    ).toEqual({
+      kind: 'existing',
+      other: 'FREEPDB1',
+      suggestion: 'FREE_FREEPDB1',
+    });
+    expect(
+      findIdentifierConflicts({ rows: [row], existing: existing(1522) }).size,
+    ).toBe(0);
+    // Saved before ports were recorded: taken as the same database.
+    expect(
+      findIdentifierConflicts({ rows: [row], existing: existing() }).size,
+    ).toBe(0);
   });
 
   it('checks SQL Server rows by their server name', () => {
@@ -297,6 +331,45 @@ describe('suggestIdentifier', () => {
         sourceHost: 'db2.example.com',
       }),
     ).toBe('db2_ORCL');
+  });
+});
+
+describe('two instances of one host whose CDBs share a name', () => {
+  const rows = [
+    { ...PDB_A, sourcePort: '1521' },
+    {
+      ...PDB_A,
+      sourcePort: '1522',
+      clusterName: 'host-a',
+      collectorConnectionId: 'conn-c',
+    },
+  ];
+
+  it('offers each row a name with its own port', () => {
+    const conflicts = findIdentifierConflicts({ rows });
+
+    expect([...conflicts].map(([key, c]) => [key, c.suggestion])).toEqual([
+      ['conn-a:FREEPDB1', 'FREE_FREEPDB1_1521'],
+      ['conn-c:FREEPDB1', 'FREE_FREEPDB1_1522'],
+    ]);
+  });
+
+  it('clears once one of them takes its suggestion', () => {
+    expect(
+      findIdentifierConflicts({
+        rows,
+        dbIdentifierEdits: { 'conn-c:FREEPDB1': 'FREE_FREEPDB1_1522' },
+      }).size,
+    ).toBe(0);
+  });
+});
+
+describe('placeOfRow', () => {
+  it('is host:port when the port is known, the host otherwise', () => {
+    expect(placeOfRow({ sourceHost: 'host-a', sourcePort: '1522' })).toBe(
+      'host-a:1522',
+    );
+    expect(placeOfRow({ sourceHost: 'host-a' })).toBe('host-a');
   });
 });
 

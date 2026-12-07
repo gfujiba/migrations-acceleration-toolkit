@@ -285,11 +285,15 @@ export function findMatchingFeaturesFile(
  * `sourceHost` is the host the collector connected to, written into every
  * row's `sourceHost` column: the execution tasks count Exports per Source host, and the
  * database-level CSVs do not say which host MAT reaches them on.
+ * `sourcePort` is the listener port, written the same way into `sourcePort`:
+ * the import tells two same-named databases on one host apart by it.
  */
 export async function mergeCsvFiles(
   outputDir: string,
   sourceHost?: string,
+  sourcePort?: number,
 ): Promise<string> {
+  const hasPort = sourcePort !== undefined;
   const group = await discoverCsvFiles(outputDir);
 
   const instanceContent = await fs.readFile(
@@ -346,6 +350,7 @@ export async function mergeCsvFiles(
         ...renameHeaders(featKept.headers, FEATURES_HEADER_MAP),
         ...(dbNameIdx >= 0 ? ['sourceServiceName'] : []),
         ...(sourceHost ? ['sourceHost'] : []),
+        ...(hasPort ? ['sourcePort'] : []),
       ];
       mergedLines.push(formatCsvLine(mergedHeaders));
       mergedHeaderWritten = true;
@@ -382,6 +387,7 @@ export async function mergeCsvFiles(
           ...featFields,
           ...(dbNameIdx >= 0 ? [dbRow[dbNameIdx] ?? ''] : []),
           ...(sourceHost ? [sourceHost] : []),
+          ...(hasPort ? [String(sourcePort)] : []),
         ]),
       );
     }

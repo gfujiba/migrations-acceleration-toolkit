@@ -277,6 +277,7 @@ const WizardContent: React.FC<WizardContentProps> = ({
       (inventoryQuery.data?.records ?? []).map((r) => ({
         dbIdentifier: r.dbIdentifier,
         sourceHost: typeof r.sourceHost === 'string' ? r.sourceHost : undefined,
+        sourcePort: typeof r.sourcePort === 'number' ? r.sourcePort : undefined,
         cdbName: typeof r.cdbName === 'string' ? r.cdbName : undefined,
       })),
     [inventoryQuery.data],

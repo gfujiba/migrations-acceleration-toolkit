@@ -105,6 +105,16 @@ export const InventoryRecordSchema = z
       .describe(
         'Source Host — the host MAT connects to. Databases on the same host share its limit on DataPump Exports running at once.',
       ),
+    /** The listener port the Collector connected to. With `sourceHost` and
+     * `cdbName` it tells a database collected again from one of the same
+     * name on another instance of the host. */
+    sourcePort: z
+      .number()
+      .int()
+      .min(1)
+      .max(65535)
+      .optional()
+      .describe('Source Port — the listener port MAT connects to'),
     cdbName: z.string().optional().describe('CDB Name'),
     /** The Source service name the generated DMS Source endpoint connects to
      * (`databaseName`). The Collector seeds it from the same CON_NAME as
@@ -820,6 +830,7 @@ export const CSV_FIELD_DEFS: Record<string, CsvFieldDef> = {
   dbIdentifier: { fieldName: 'dbIdentifier', type: 'string', optional: false },
   clusterName: { fieldName: 'clusterName', type: 'string', optional: false },
   sourceHost: { fieldName: 'sourceHost', type: 'string', optional: true },
+  sourcePort: { fieldName: 'sourcePort', type: 'integer', optional: true },
   cdbName: { fieldName: 'cdbName', type: 'string', optional: true },
   sourceServiceName: {
     fieldName: 'sourceServiceName',

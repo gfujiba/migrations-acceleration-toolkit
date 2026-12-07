@@ -171,6 +171,37 @@ describe('a data collector import (merge)', () => {
     ]);
   });
 
+  it('leaves out a same-named database on another port of the same host', async () => {
+    const { token } = await start();
+    const headers = [...HEADERS, 'sourcePort'];
+    await upload(
+      token,
+      csvOf(headers, row('ORCL', 'host-a', { sourcePort: '1521' })),
+      'merge',
+    );
+
+    const result = await upload(
+      token,
+      csvOf(
+        headers,
+        row('ORCL', 'host-a', { sourcePort: '1522' }),
+        row('PDB_B', 'host-a', { sourcePort: '1522' }),
+      ),
+      'merge',
+    );
+
+    const { records } = await caller.get({ token });
+    expect(records.map((r) => [r.dbIdentifier, r.sourcePort])).toEqual([
+      ['ORCL', 1521],
+      ['PDB_B', 1522],
+    ]);
+    expect(result.warnings).toEqual([
+      expect.stringMatching(
+        /'ORCL' on host-a:1522 .* on host-a:1521.*not imported/,
+      ),
+    ]);
+  });
+
   it('refuses an import whose every database conflicts, changing nothing', async () => {
     const { token } = await start();
     await upload(token, csvOf(HEADERS, row('ORCL', 'host-a')), 'merge');
@@ -238,6 +269,43 @@ describe('mergeCollectedRecords', () => {
     );
 
     expect([updatedCount, conflicts]).toEqual([1, []]);
+  });
+
+  it('refuses a database on another port of the same host', () => {
+    const { records, updatedCount, conflicts } = mergeCollectedRecords(
+      [record({ sourcePort: 1521, tableCount: 72 })],
+      [record({ sourcePort: 1522, tableCount: 0 })],
+      new Set(),
+    );
+
+    expect(updatedCount).toBe(0);
+    expect(records).toEqual([
+      expect.objectContaining({ sourcePort: 1521, tableCount: 72 }),
+    ]);
+    expect(conflicts).toEqual([
+      expect.stringContaining("'PDB_A' on host-a:1522"),
+    ]);
+  });
+
+  it('updates the same database on the same port', () => {
+    const { updatedCount, conflicts } = mergeCollectedRecords(
+      [record({ sourcePort: 1521 })],
+      [record({ sourcePort: 1521 })],
+      new Set(),
+    );
+
+    expect([updatedCount, conflicts]).toEqual([1, []]);
+  });
+
+  it('matches a record saved without a port, and fills its port in', () => {
+    const { records, updatedCount, conflicts } = mergeCollectedRecords(
+      [record({})],
+      [record({ sourcePort: 1522 })],
+      new Set(),
+    );
+
+    expect([updatedCount, conflicts]).toEqual([1, []]);
+    expect(records[0].sourcePort).toBe(1522);
   });
 
   it('refuses a different identifier that gives the same resource name', () => {

@@ -43,11 +43,26 @@ function sameWhenBothSet(a: unknown, b: unknown): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
+/** Ports differ only when both records have one; a record imported before
+ * ports were recorded matches any. */
+function samePortWhenBothSet(a: unknown, b: unknown): boolean {
+  if (typeof a !== 'number' || typeof b !== 'number') return true;
+  return a === b;
+}
+
+function placeOf(record: IInventoryRecord): string {
+  const host = record.sourceHost?.trim() || 'an unknown host';
+  return typeof record.sourcePort === 'number'
+    ? `${host}:${record.sourcePort}`
+    : host;
+}
+
 /**
  * Why `incoming` cannot update `existing`, which has the same resource name,
  * or undefined when it is the same database collected again. A different
- * Source host or CDB means two databases that happen to share a name, as two
- * instances that each have an `ORCL` do.
+ * Source host, port or CDB means two databases that happen to share a name,
+ * as two instances that each have an `ORCL` do, on two hosts or on two
+ * listeners of one host.
  */
 function conflictWith(
   existing: IInventoryRecord,
@@ -56,8 +71,11 @@ function conflictWith(
   if (existing.dbIdentifier !== incoming.dbIdentifier) {
     return `'${incoming.dbIdentifier}' gives the same AWS resource name as '${existing.dbIdentifier}', already in the inventory`;
   }
-  if (!sameWhenBothSet(existing.sourceHost, incoming.sourceHost)) {
-    return `'${incoming.dbIdentifier}' on ${incoming.sourceHost} has the same Database Identifier as the one on ${existing.sourceHost}, already in the inventory`;
+  if (
+    !sameWhenBothSet(existing.sourceHost, incoming.sourceHost) ||
+    !samePortWhenBothSet(existing.sourcePort, incoming.sourcePort)
+  ) {
+    return `'${incoming.dbIdentifier}' on ${placeOf(incoming)} has the same Database Identifier as the one on ${placeOf(existing)}, already in the inventory`;
   }
   if (!sameWhenBothSet(existing.cdbName, incoming.cdbName)) {
     return `'${incoming.dbIdentifier}' in CDB ${incoming.cdbName} has the same Database Identifier as the one in CDB ${existing.cdbName}, already in the inventory`;

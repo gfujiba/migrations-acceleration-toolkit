@@ -369,7 +369,7 @@ async function collectSingleConnection(
     currentTarget: config.name,
   }));
 
-  await mergeCsvFiles(outputDir, config.host);
+  await mergeCsvFiles(outputDir, config.host, config.port);
 
   // Mark completed
   updateState((conn) => ({
