@@ -825,10 +825,79 @@
   "collector": {
     "selectDbType": "データベースタイプを選択",
     "startButton": "DB コレクターを開始",
-    "startButtonExisting": "DB から収集",
+    "startButtonExisting": "データベースを追加で収集",
     "startDescription": "データベースに直接接続してデータベースメタデータを自動的に収集します。",
     "dbTypes": {
       "oracle": "Oracle Database"
+    },
+    "targets": {
+      "stepTitle": "データベース",
+      "stepDescription": "収集するすべてのデータベースと、それらに共通の設定を入力します。",
+      "settingsHeader": "共通設定",
+      "settingsDescription": "上のすべてのデータベースに使われます。行で個別に指定した場合を除きます。",
+      "methodAutomatic": "自動",
+      "methodAutomaticDescription": "下の DBA 認証情報で、各データベースにコレクターユーザーを作成します。ユーザーが既にある場合は、そのまま使います。",
+      "methodManual": "手動",
+      "methodManualDescription": "DBA がコレクターユーザーを作成します。まだ作成していない場合は「スクリプトを生成」を選び、DBA に各データベースで SQL を実行してもらってから続けます。既に作成済みなら、そのまま続けます。",
+      "creationPerRow": "データベースごとに作成方法を選ぶ",
+      "creationColumn": "作成方法",
+      "dbaPerRow": "データベースごとに DBA 認証情報を入力する",
+      "adminPerRow": "サーバーごとに管理者認証情報を入力する",
+      "serviceColumn": "サービス名 / SID",
+      "header": "収集するデータベース",
+      "description": "ここに並べたデータベースを、まとめて準備して収集します。",
+      "nameColumn": "データベース",
+      "addRow": "データベースを追加",
+      "remove": "削除",
+      "empty": "データベースがまだありません。「データベースを追加」を選んでください。"
+    },
+    "collection": {
+      "connectionsHeader": "データベース",
+      "statusColumn": "状態",
+      "targetColumn": "収集中",
+      "status": {
+        "pending": "待機中",
+        "running": "収集中",
+        "completed": "収集済み",
+        "failed": "失敗"
+      },
+      "partialHeader": "一部のデータベースを収集できませんでした",
+      "partialMessage": "{{failed}} の収集に失敗しました。収集できたデータベースはインポートできます。残りは、あとでコレクターをもう一度実行して追加できます。"
+    },
+    "review": {
+      "importCounts": "{{added}} 件のデータベースをインベントリに追加し、{{updated}} 件を更新しました。既にあったデータベースはそのまま残っています。",
+      "sourceHostColumn": "ソースホスト",
+      "conflictDuplicate": "この収集内の {{other}} と同じ名前です",
+      "conflictExisting": "インベントリにある別のデータベース {{other}} と同じ名前です",
+      "useSuggestion": "{{suggestion}} を使う",
+      "conflictsHeader": "{{count}} 件のデータベースに別のデータベース識別子が必要です",
+      "conflictsMessage": "2 つのデータベースで同じデータベース識別子は使えません。MAT は各データベースの AWS リソースにこの名前を付けるためです。インポートの前に、強調表示された行の名前を変えてください。",
+      "duplicateServersHeader": "同じサーバーが複数回収集されました",
+      "duplicateServersMessage": "{{servers}} が複数の接続から収集されました。重複した接続をリストから外して、もう一度収集してください。インベントリにはサーバーごとに 1 行しか入りません。"
+    },
+    "prepare": {
+      "stepTitle": "準備",
+      "stepDescription": "すべてのデータベースで同時に、コレクターユーザーを作成し、接続して権限を確認します。",
+      "header": "各データベースの準備",
+      "statusColumn": "状態",
+      "errorColumn": "理由",
+      "status": {
+        "idle": "待機中",
+        "provisioning": "ユーザーを作成中",
+        "saving": "接続を保存中",
+        "testing": "接続中",
+        "checking": "権限を確認中",
+        "ready": "準備完了",
+        "failed": "失敗",
+        "excluded": "除外"
+      },
+      "retry": "失敗分を再試行",
+      "exclude": "除外する",
+      "include": "含める",
+      "someFailed": "一部のデータベースを準備できませんでした",
+      "someFailedMessage": "準備完了 {{ready}} 件、失敗 {{failed}} 件。失敗した行は、前のステップに戻って直すか、原因を直してから再試行するか、除外してください。「次へ」で準備完了のデータベースを収集します。",
+      "allReady": "すべてのデータベースを収集できます。",
+      "noneReady": "準備完了のデータベースがありません。先に失敗した行を直すか、再試行してください。"
     }
   },
   "oracleCollector": {
@@ -843,16 +912,10 @@
       "optional": "任意"
     },
     "steps": {
-      "userSetup": "ユーザー作成",
-      "connection": "接続とテスト",
-      "permissionCheck": "権限の確認",
       "collection": "データ収集",
       "reviewImport": "レビューとインポート"
     },
     "stepDescriptions": {
-      "userSetup": "コレクターがメタデータを読み取るための専用 Oracle ユーザーを作成します。読み取るのはシステムビューのみで、アプリケーションデータは読み取りません。",
-      "connection": "前の手順で作成したユーザーで、コレクターがソース Oracle データベースに接続できることを確認します。",
-      "permissionCheck": "メタデータ収集に必要なすべてのシステムビューをコレクターユーザーが読み取れることを確認します。",
       "collection": "ソースデータベースに対して読み取り専用のメタデータ収集を実行します。数分かかる場合があります。",
       "reviewImport": "収集したインスタンスを確認し、移行インベントリにインポートします。"
     },
@@ -862,100 +925,29 @@
     "startDescription": "Oracle データベースに直接接続してデータベースメタデータを自動的に収集します。",
     "userSetup": {
       "infoAlert": "Oracle データコレクター専用のデータベースユーザーを作成します。このユーザーはメタデータ収集のためにシステムビューへの読み取り専用アクセスが必要です。",
-      "connectionDetailsHeader": "Oracle データベース接続",
-      "connectionDetailsDescription": "コレクターユーザーが作成されるソース Oracle データベースの接続情報を入力してください。",
       "hostLabel": "ホスト",
-      "hostDescription": "Oracle データベースサーバーのホスト名または IP アドレスです。",
       "portLabel": "ポート",
-      "portDescription": "Oracle リスナーポート（デフォルト: 1521）。",
       "connectMethodLabel": "接続方法",
       "serviceName": "サービス名",
       "sid": "SID",
-      "serviceNameLabel": "サービス名",
-      "serviceNameDescription": "データベースへの接続に使用する Oracle サービス名です。",
-      "sidLabel": "SID",
-      "sidDescription": "データベースインスタンスの Oracle System Identifier（SID）です。",
-      "creationMethodHeader": "コレクターユーザーのセットアップ",
-      "creationMethodDescription": "メタデータ収集用の読み取り専用権限を持つ専用 Oracle ユーザーを作成します。このユーザーの作成方法を選択してください。",
       "creationMethodLabel": "作成方法",
-      "creationMethodFieldDescription": "コレクターユーザーの作成方法を選択してください。",
-      "methodScript": "SQL スクリプトを表示（手動）",
-      "methodScriptDescription": "SQL スクリプトを生成します。DBA として SQL*Plus または SQL Developer でコピーして手動実行してください。",
-      "methodAutomatic": "自動実行",
-      "methodAutomaticDescription": "既存の DBA 認証情報を入力してください。ツールが接続してユーザーを自動的に作成します。",
       "collectorUsernameLabel": "コレクターユーザー名",
       "collectorUsernameDescription": "データ収集用に作成する新しい Oracle ユーザーです。このユーザーはシステムビューへの読み取り専用アクセスを持ちます。",
       "collectorPasswordLabel": "コレクターパスワード",
       "collectorPasswordDescription": "新しいコレクターユーザーのパスワードです。Oracle パスワードポリシーの要件を満たす必要があります。",
       "generateScript": "スクリプトを生成",
-      "copyScript": "スクリプトをコピー",
-      "scriptCopied": "コピーしました！",
-      "dbaCredentialsHeader": "DBA 認証情報",
-      "dbaCredentialsDescription": "コレクターユーザーを作成するには、DBA 権限を持つ既存の Oracle ユーザー（例: SYS、SYSTEM）が必要です。",
       "dbaUsernameLabel": "DBA ユーザー名",
       "dbaUsernameDescription": "CREATE USER および GRANT 権限を持つ既存の Oracle ユーザー（例: SYSTEM）です。",
       "dbaPasswordLabel": "DBA パスワード",
-      "dbaPasswordDescription": "上記の DBA ユーザーのパスワードです。",
       "userScopeLabel": "ユーザースコープ",
-      "userScopeDescription": "ローカル PDB ユーザーを作成するか、すべての PDB にアクセスできる CDB 共通ユーザーを作成するかを選択してください。",
       "scopePdb": "PDB ローカルユーザー",
-      "scopePdbDescription": "単一の PDB にユーザーを作成します。サービス名はターゲット PDB を指定する必要があります。",
-      "scopeCdb": "CDB 共通ユーザー（C## プレフィックス）",
-      "scopeCdbDescription": "すべての PDB にアクセスできる CDB ルートに共通ユーザーを作成します。マルチ PDB 環境に適しています。",
-      "cdbUsernamePreview": "ユーザーは次として作成されます: {{username}}",
-      "cdbWarningPdb": "上記のサービス名は PDB（例: FREEPDB1）を指定する必要があります。CDB ルート（例: FREE）ではありません。CDB ルートにユーザーを作成する場合は、CDB 共通ユーザーモードに切り替えてください。",
-      "cdbInfoCdb": "サービス名は CDB ルート（例: FREE）を指定する必要があります。PDB ではありません。共通ユーザーはすべての PDB からアクセスできます。",
-      "executeProvision": "ユーザーを作成",
-      "provisionSuccess": "ユーザー {{username}} が正常に作成されました。",
-      "provisionFailed": "ユーザー作成に失敗しました",
-      "setupCompleteSuccess": "ユーザーのセットアップが完了しました。「次へ」を選択して続行してください。",
-      "setupIncompleteError": "続行する前にユーザーのセットアップを完了してください。まずスクリプトを生成するかユーザーを作成してください。",
-      "setupIncompleteHint": "次のステップに進むには、SQL スクリプトを生成するかユーザーを自動的に作成してください。",
-      "validationRequired": "このフィールドは必須です。",
-      "validationHostRequired": "ホストは必須です",
-      "validationServiceRequired": "サービス名 / SID は必須です",
-      "validationPasswordRequired": "コレクターパスワードは必須です",
-      "validationDbaUsernameRequired": "DBA ユーザー名は必須です",
-      "validationDbaPasswordRequired": "DBA パスワードは必須です"
+      "scopeCdb": "CDB 共通ユーザー（C## プレフィックス）"
     },
     "connection": {
-      "detailsHeader": "接続の詳細",
-      "configHeader": "設定",
       "oracleVersionLabel": "Oracle バージョン",
       "version12c": "Oracle 12c 以降",
       "version11g": "Oracle 11g",
-      "usernameLabel": "ユーザー名",
-      "passwordLabel": "パスワード",
-      "skipPdbDiscovery": "PDB ディスカバリをスキップ（非 CDB 環境の場合）",
-      "testConnection": "接続テスト",
-      "testSuccess": "接続に成功しました。次のステップに進めます。",
-      "testFailed": "接続テストに失敗しました",
-      "testFailedGeneric": "Oracle データベースに接続できません。接続情報と認証情報を確認してください。",
-      "setupCompleteSuccess": "接続テストが成功しました。「次へ」を選択して続行してください。",
-      "setupIncompleteError": "続行する前に接続をテストしてください。まず「接続テスト」を選択してください。",
-      "setupIncompleteHint": "次のステップに進む前に接続をテストして設定を確認してください。"
-    },
-    "permissionCheck": {
-      "noConnection": "接続が設定されていません。戻って接続を設定してください。",
-      "checking": "権限を確認中...",
-      "errorHeader": "権限の確認に失敗しました",
-      "environmentHeader": "環境情報",
-      "version": "Oracle バージョン",
-      "instanceName": "インスタンス名",
-      "hostName": "ホスト名",
-      "databaseName": "データベース名",
-      "cdb": "コンテナデータベース（CDB）",
-      "rac": "Real Application Clusters（RAC）",
-      "awr": "Automatic Workload Repository（AWR）",
-      "pdbs": "プラガブルデータベース",
-      "permissionsHeader": "権限",
-      "viewColumn": "ビュー / テーブル",
-      "requiredColumn": "必須",
-      "statusColumn": "ステータス",
-      "allGranted": "すべての権限が付与されています。データ収集に進めます。",
-      "optionalMissing": "{{count}} 件のオプション権限が付与されていません。収集は制限されたデータで続行されます。",
-      "requiredMissing": "必須権限が不足しています",
-      "requiredMissingMessage": "{{count}} 件の必須権限が付与されていません。必須権限を付与して再試行してください。"
+      "skipPdbDiscovery": "PDB ディスカバリをスキップ（非 CDB 環境の場合）"
     },
     "collection": {
       "progressLabel": "データ収集の進捗",
@@ -983,7 +975,7 @@
       "selectRegion": "リージョンを選択",
       "totalRecords": "総レコード数",
       "targetRegion": "ターゲットリージョン",
-      "importInfo": "インポートすると、収集したデータが新しい CSV リビジョンとしてディスカバリインベントリにアップロードされます。インポート後にデータを確認および編集できます。",
+      "importInfo": "インポートすると、収集したデータベースをディスカバリインベントリに追加し、既にあるものは更新します。インベントリのほかのデータベースは残ります。インポート後にデータを確認および編集できます。",
       "importButton": "ディスカバリにインポート",
       "importSuccess": "インポート成功",
       "importSuccessMessage": "収集したデータがディスカバリインベントリにインポートされました。",
@@ -1737,6 +1729,11 @@
       "performance": {
         "title": "パフォーマンスメトリクス"
       }
+    }
+  },
+  "sqlServerCollector": {
+    "review": {
+      "importInfo": "インポートすると、収集したデータベースをディスカバリインベントリに追加し、既にあるものは更新します。インベントリのほかのデータベースは残ります。インポート後にデータを確認および編集できます。"
     }
   }
 }

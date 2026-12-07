@@ -19,8 +19,11 @@ import ColumnLayout from '@cloudscape-design/components/column-layout';
 import {
   AWS_REGIONS,
   parseCsv,
+  rowKeyOf,
+  suggestIdentifier,
   type CollectionCsv,
   type CsvRow,
+  type IdentifierConflict,
   type RegionOption,
 } from '../collector-csv';
 import UploadResultAlerts from '../UploadResultAlerts';
@@ -32,15 +35,25 @@ export interface ReviewImportStepProps {
   collectionToken: string | null;
   collectedCsv: CollectionCsv | null;
   collectedCsvError: string | null;
+  /** Keyed by `rowKeyOf`. */
   clusterNameEdits: Record<string, string>;
+  /** Database Identifier renames keyed by `rowKeyOf`. */
+  dbIdentifierEdits: Record<string, string>;
+  /** Rows, by `rowKeyOf`, whose identifier the import would refuse. */
+  identifierConflicts: Map<string, IdentifierConflict>;
+  /** The import was tried with a clash left: say so beside the table. */
+  importBlocked: boolean;
   targetRegion: RegionOption;
   importCompleted: boolean;
   importError: string | null;
   /** Rows the import left out, with why; the rest were imported. */
   importWarnings?: string[] | null;
+  /** How many databases the import added and updated. */
+  importCounts: { added: number; updated: number } | null;
   onCollectedCsvLoaded: (collectedCsv: CollectionCsv) => void;
   onCollectedCsvError: (message: string) => void;
-  onClusterNameChange: (dbIdentifier: string, clusterName: string) => void;
+  onClusterNameChange: (rowKey: string, clusterName: string) => void;
+  onDbIdentifierChange: (rowKey: string, dbIdentifier: string) => void;
   onTargetRegionChange: (targetRegion: RegionOption) => void;
   onCollectAgain: () => void;
 }
@@ -57,13 +70,18 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
   collectedCsv,
   collectedCsvError,
   clusterNameEdits,
+  dbIdentifierEdits,
+  identifierConflicts,
+  importBlocked,
   targetRegion,
   importCompleted,
   importError,
   importWarnings,
+  importCounts,
   onCollectedCsvLoaded,
   onCollectedCsvError,
   onClusterNameChange,
+  onDbIdentifierChange,
   onTargetRegionChange,
   onCollectAgain,
 }) => {
@@ -105,7 +123,9 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
           type="success"
           header={t('oracleCollector.review.importSuccess')}
         >
-          {t('oracleCollector.review.importSuccessMessage')}
+          {importCounts
+            ? t('collector.review.importCounts', importCounts)
+            : t('oracleCollector.review.importSuccessMessage')}
         </Alert>
         <UploadResultAlerts warnings={importWarnings} />
         <SpaceBetween direction="horizontal" size="xs">
@@ -159,6 +179,13 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
   // ─── Review UI ────────────────────────────────────────────────────────────
 
   const totalCount = collectedCsv.rows.length;
+  const fromSeveralHosts =
+    new Set(collectedCsv.rows.map((row) => row.sourceHost ?? '')).size > 1;
+
+  const conflictText = (conflict: IdentifierConflict): string =>
+    conflict.kind === 'duplicate'
+      ? t('collector.review.conflictDuplicate', { other: conflict.other })
+      : t('collector.review.conflictExisting', { other: conflict.other });
 
   return (
     <SpaceBetween size="l">
@@ -168,6 +195,7 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
             {t('oracleCollector.review.collectedDataHeader')}
           </Header>
         }
+        trackBy={(item: CsvRow) => rowKeyOf(item)}
         columnDefinitions={[
           {
             id: 'clusterName',
@@ -175,10 +203,10 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
             cell: (item: CsvRow) => (
               <Input
                 value={
-                  clusterNameEdits[item.dbIdentifier] ?? item.clusterName ?? ''
+                  clusterNameEdits[rowKeyOf(item)] ?? item.clusterName ?? ''
                 }
                 onChange={({ detail }) =>
-                  onClusterNameChange(item.dbIdentifier, detail.value)
+                  onClusterNameChange(rowKeyOf(item), detail.value)
                 }
               />
             ),
@@ -186,8 +214,51 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
           {
             id: 'dbIdentifier',
             header: t('oracleCollector.review.dbIdentifierColumn'),
-            cell: (item: CsvRow) => item.dbIdentifier || '-',
+            cell: (item: CsvRow) => {
+              const key = rowKeyOf(item);
+              const conflict = identifierConflicts.get(key);
+              const edited = dbIdentifierEdits[key];
+              // A row is renamed only where it clashes, or once it was.
+              if (!conflict && edited === undefined) {
+                return item.dbIdentifier || '-';
+              }
+              const suggestion = suggestIdentifier(item);
+              return (
+                <SpaceBetween size="xxs">
+                  <Input
+                    value={edited ?? item.dbIdentifier ?? ''}
+                    invalid={!!conflict}
+                    ariaLabel={t('oracleCollector.review.dbIdentifierColumn')}
+                    onChange={({ detail }) =>
+                      onDbIdentifierChange(key, detail.value)
+                    }
+                  />
+                  {conflict && (
+                    <StatusIndicator type="warning">
+                      {conflictText(conflict)}
+                    </StatusIndicator>
+                  )}
+                  {conflict && suggestion !== (edited ?? item.dbIdentifier) && (
+                    <Button
+                      variant="inline-link"
+                      onClick={() => onDbIdentifierChange(key, suggestion)}
+                    >
+                      {t('collector.review.useSuggestion', { suggestion })}
+                    </Button>
+                  )}
+                </SpaceBetween>
+              );
+            },
           },
+          ...(fromSeveralHosts
+            ? [
+                {
+                  id: 'sourceHost',
+                  header: t('collector.review.sourceHostColumn'),
+                  cell: (item: CsvRow) => item.sourceHost || '-',
+                },
+              ]
+            : []),
           {
             id: 'dbEngineVersion',
             header: t('oracleCollector.review.versionColumn'),
@@ -202,6 +273,17 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
         items={collectedCsv.rows}
         variant="embedded"
       />
+
+      {identifierConflicts.size > 0 && (
+        <Alert
+          type={importBlocked ? 'error' : 'warning'}
+          header={t('collector.review.conflictsHeader', {
+            count: identifierConflicts.size,
+          })}
+        >
+          {t('collector.review.conflictsMessage')}
+        </Alert>
+      )}
 
       <Alert type="info">{t('oracleCollector.review.clusterNameTip')}</Alert>
 

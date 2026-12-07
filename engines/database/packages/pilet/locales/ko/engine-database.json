@@ -802,10 +802,79 @@
   "collector": {
     "selectDbType": "데이터베이스 유형 선택",
     "startButton": "DB 수집기 시작",
-    "startButtonExisting": "DB에서 수집",
+    "startButtonExisting": "데이터베이스 추가 수집",
     "startDescription": "데이터베이스에 직접 연결하여 데이터베이스 메타데이터를 자동으로 수집합니다.",
     "dbTypes": {
       "oracle": "Oracle Database"
+    },
+    "targets": {
+      "stepTitle": "데이터베이스",
+      "stepDescription": "수집할 모든 데이터베이스와 공통 설정을 입력합니다.",
+      "settingsHeader": "공통 설정",
+      "settingsDescription": "행에서 따로 지정하지 않으면 위의 모든 데이터베이스에 사용됩니다.",
+      "methodAutomatic": "자동",
+      "methodAutomaticDescription": "아래 DBA 자격 증명으로 각 데이터베이스에 수집기 사용자를 생성합니다. 사용자가 이미 있으면 그대로 사용합니다.",
+      "methodManual": "수동",
+      "methodManualDescription": "DBA가 수집기 사용자를 생성합니다. 아직 생성하지 않았다면 '스크립트 생성'을 선택하고 DBA가 각 데이터베이스에서 SQL을 실행한 뒤 계속합니다. 이미 있다면 그대로 계속합니다.",
+      "creationPerRow": "데이터베이스마다 생성 방법 선택",
+      "creationColumn": "생성 방법",
+      "dbaPerRow": "데이터베이스마다 DBA 자격 증명 입력",
+      "adminPerRow": "서버마다 관리자 자격 증명 입력",
+      "serviceColumn": "서비스 이름 / SID",
+      "header": "수집할 데이터베이스",
+      "description": "여기에 나열된 모든 데이터베이스를 함께 준비하고 수집합니다.",
+      "nameColumn": "데이터베이스",
+      "addRow": "데이터베이스 추가",
+      "remove": "제거",
+      "empty": "아직 데이터베이스가 없습니다. '데이터베이스 추가'를 선택하세요."
+    },
+    "collection": {
+      "connectionsHeader": "데이터베이스",
+      "statusColumn": "상태",
+      "targetColumn": "수집 중",
+      "status": {
+        "pending": "대기 중",
+        "running": "수집 중",
+        "completed": "수집됨",
+        "failed": "실패"
+      },
+      "partialHeader": "일부 데이터베이스를 수집하지 못했습니다",
+      "partialMessage": "{{failed}}의 수집에 실패했습니다. 수집된 데이터베이스는 가져올 수 있으며, 나머지는 나중에 수집기를 다시 실행해 추가할 수 있습니다."
+    },
+    "review": {
+      "importCounts": "데이터베이스 {{added}}개를 인벤토리에 추가하고 {{updated}}개를 업데이트했습니다. 기존 데이터베이스는 그대로 유지됩니다.",
+      "sourceHostColumn": "소스 호스트",
+      "conflictDuplicate": "이번 수집의 {{other}}와(과) 같은 이름입니다",
+      "conflictExisting": "인벤토리에 이미 있는 다른 데이터베이스 {{other}}와(과) 같은 이름입니다",
+      "useSuggestion": "{{suggestion}} 사용",
+      "conflictsHeader": "데이터베이스 {{count}}개에 다른 데이터베이스 식별자가 필요합니다",
+      "conflictsMessage": "두 데이터베이스가 같은 데이터베이스 식별자를 쓸 수 없습니다. MAT는 각 데이터베이스의 AWS 리소스에 이 이름을 붙이기 때문입니다. 가져오기 전에 강조 표시된 행의 이름을 바꾸세요.",
+      "duplicateServersHeader": "같은 서버가 두 번 이상 수집되었습니다",
+      "duplicateServersMessage": "{{servers}}이(가) 둘 이상의 연결에서 수집되었습니다. 중복된 연결을 목록에서 빼고 다시 수집하세요. 인벤토리에는 서버마다 한 행만 들어갑니다."
+    },
+    "prepare": {
+      "stepTitle": "준비",
+      "stepDescription": "모든 데이터베이스에서 동시에 수집기 사용자를 생성하고, 연결해 권한을 확인합니다.",
+      "header": "데이터베이스별 준비",
+      "statusColumn": "상태",
+      "errorColumn": "이유",
+      "status": {
+        "idle": "대기 중",
+        "provisioning": "사용자 생성 중",
+        "saving": "연결 저장 중",
+        "testing": "연결 중",
+        "checking": "권한 확인 중",
+        "ready": "준비됨",
+        "failed": "실패",
+        "excluded": "제외됨"
+      },
+      "retry": "실패한 항목 다시 시도",
+      "exclude": "제외",
+      "include": "포함",
+      "someFailed": "일부 데이터베이스를 준비하지 못했습니다",
+      "someFailedMessage": "준비됨 {{ready}}개, 실패 {{failed}}개. 실패한 행은 이전 단계로 돌아가 고치거나, 원인을 해결한 뒤 다시 시도하거나, 제외하세요. '다음'을 누르면 준비된 데이터베이스를 수집합니다.",
+      "allReady": "모든 데이터베이스를 수집할 수 있습니다.",
+      "noneReady": "준비된 데이터베이스가 없습니다. 먼저 실패한 행을 고치거나 다시 시도하세요."
     }
   },
   "oracleCollector": {
@@ -820,16 +889,10 @@
       "optional": "선택 사항"
     },
     "steps": {
-      "userSetup": "사용자 생성",
-      "connection": "연결 및 테스트",
-      "permissionCheck": "권한 확인",
       "collection": "데이터 수집",
       "reviewImport": "검토 및 가져오기"
     },
     "stepDescriptions": {
-      "userSetup": "수집기가 메타데이터를 읽는 데 사용하는 전용 Oracle 사용자를 생성합니다. 시스템 뷰만 읽으며 애플리케이션 데이터는 읽지 않습니다.",
-      "connection": "이전 단계에서 생성한 사용자로 수집기가 소스 Oracle 데이터베이스에 연결할 수 있는지 확인합니다.",
-      "permissionCheck": "메타데이터 수집에 필요한 모든 시스템 뷰를 수집기 사용자가 읽을 수 있는지 확인합니다.",
       "collection": "소스 데이터베이스에 대해 읽기 전용 메타데이터 수집을 실행합니다. 몇 분 정도 걸릴 수 있습니다.",
       "reviewImport": "수집된 인스턴스를 검토하고 마이그레이션 인벤토리로 가져옵니다."
     },
@@ -839,100 +902,29 @@
     "startDescription": "Oracle 데이터베이스에 직접 연결하여 데이터베이스 메타데이터를 자동으로 수집합니다.",
     "userSetup": {
       "infoAlert": "Oracle 데이터 수집기를 위한 전용 데이터베이스 사용자를 생성합니다. 이 사용자는 메타데이터 수집을 위해 시스템 뷰에 대한 읽기 전용 액세스가 필요합니다.",
-      "connectionDetailsHeader": "Oracle 데이터베이스 연결",
-      "connectionDetailsDescription": "수집기 사용자가 생성될 소스 Oracle 데이터베이스의 연결 정보를 입력하십시오.",
       "hostLabel": "호스트",
-      "hostDescription": "Oracle 데이터베이스 서버의 호스트명 또는 IP 주소입니다.",
       "portLabel": "포트",
-      "portDescription": "Oracle 리스너 포트 (기본값: 1521).",
       "connectMethodLabel": "연결 방법",
       "serviceName": "서비스 이름",
       "sid": "SID",
-      "serviceNameLabel": "서비스 이름",
-      "serviceNameDescription": "데이터베이스에 연결하는 데 사용되는 Oracle 서비스 이름입니다.",
-      "sidLabel": "SID",
-      "sidDescription": "데이터베이스 인스턴스의 Oracle System Identifier(SID)입니다.",
-      "creationMethodHeader": "수집기 사용자 설정",
-      "creationMethodDescription": "메타데이터 수집을 위한 읽기 전용 권한을 가진 전용 Oracle 사용자를 생성합니다. 이 사용자를 생성하는 방법을 선택하십시오.",
       "creationMethodLabel": "생성 방법",
-      "creationMethodFieldDescription": "수집기 사용자 생성 방법을 선택하십시오.",
-      "methodScript": "SQL 스크립트 표시 (수동)",
-      "methodScriptDescription": "SQL 스크립트를 생성합니다. DBA로 SQL*Plus 또는 SQL Developer에서 복사하여 수동으로 실행하십시오.",
-      "methodAutomatic": "자동 실행",
-      "methodAutomaticDescription": "기존 DBA 자격 증명을 입력하십시오. 도구가 연결하여 사용자를 자동으로 생성합니다.",
       "collectorUsernameLabel": "수집기 사용자 이름",
       "collectorUsernameDescription": "데이터 수집을 위해 생성될 새 Oracle 사용자입니다. 이 사용자는 시스템 뷰에 대한 읽기 전용 액세스 권한을 갖습니다.",
       "collectorPasswordLabel": "수집기 비밀번호",
       "collectorPasswordDescription": "새 수집기 사용자의 비밀번호입니다. Oracle 비밀번호 정책 요구 사항을 충족해야 합니다.",
       "generateScript": "스크립트 생성",
-      "copyScript": "스크립트 복사",
-      "scriptCopied": "복사되었습니다!",
-      "dbaCredentialsHeader": "DBA 자격 증명",
-      "dbaCredentialsDescription": "수집기 사용자를 생성하려면 DBA 권한을 가진 기존 Oracle 사용자(예: SYS, SYSTEM)가 필요합니다.",
       "dbaUsernameLabel": "DBA 사용자 이름",
       "dbaUsernameDescription": "CREATE USER 및 GRANT 권한을 가진 기존 Oracle 사용자(예: SYSTEM)입니다.",
       "dbaPasswordLabel": "DBA 비밀번호",
-      "dbaPasswordDescription": "위 DBA 사용자의 비밀번호입니다.",
       "userScopeLabel": "사용자 범위",
-      "userScopeDescription": "로컬 PDB 사용자를 생성할지 또는 모든 PDB에 액세스할 수 있는 CDB 공통 사용자를 생성할지 선택하십시오.",
       "scopePdb": "PDB 로컬 사용자",
-      "scopePdbDescription": "단일 PDB에 사용자를 생성합니다. 서비스 이름은 대상 PDB를 가리켜야 합니다.",
-      "scopeCdb": "CDB 공통 사용자 (C## 접두사)",
-      "scopeCdbDescription": "모든 PDB에 액세스할 수 있는 CDB 루트에 공통 사용자를 생성합니다. 다중 PDB 환경에 유용합니다.",
-      "cdbUsernamePreview": "사용자가 다음으로 생성됩니다: {{username}}",
-      "cdbWarningPdb": "위의 서비스 이름은 CDB 루트(예: FREE)가 아닌 PDB(예: FREEPDB1)를 가리켜야 합니다. CDB 루트에 사용자를 생성해야 하는 경우 CDB 공통 사용자 모드로 전환하십시오.",
-      "cdbInfoCdb": "서비스 이름은 PDB가 아닌 CDB 루트(예: FREE)를 가리켜야 합니다. 공통 사용자는 모든 PDB에서 액세스할 수 있습니다.",
-      "executeProvision": "사용자 생성",
-      "provisionSuccess": "사용자 {{username}}이(가) 성공적으로 생성되었습니다.",
-      "provisionFailed": "사용자 생성 실패",
-      "setupCompleteSuccess": "사용자 설정이 완료되었습니다. 다음을 선택하여 계속하십시오.",
-      "setupIncompleteError": "계속하기 전에 사용자 설정을 완료하십시오. 먼저 스크립트를 생성하거나 사용자를 생성하십시오.",
-      "setupIncompleteHint": "다음 단계로 진행하려면 SQL 스크립트를 생성하거나 사용자를 자동으로 생성하십시오.",
-      "validationRequired": "이 필드는 필수입니다.",
-      "validationHostRequired": "호스트는 필수입니다",
-      "validationServiceRequired": "서비스 이름 / SID는 필수입니다",
-      "validationPasswordRequired": "수집기 비밀번호는 필수입니다",
-      "validationDbaUsernameRequired": "DBA 사용자 이름은 필수입니다",
-      "validationDbaPasswordRequired": "DBA 비밀번호는 필수입니다"
+      "scopeCdb": "CDB 공통 사용자 (C## 접두사)"
     },
     "connection": {
-      "detailsHeader": "연결 세부 정보",
-      "configHeader": "구성",
       "oracleVersionLabel": "Oracle 버전",
       "version12c": "Oracle 12c 이상",
       "version11g": "Oracle 11g",
-      "usernameLabel": "사용자 이름",
-      "passwordLabel": "비밀번호",
-      "skipPdbDiscovery": "PDB 디스커버리 건너뛰기 (비CDB 환경의 경우)",
-      "testConnection": "연결 테스트",
-      "testSuccess": "연결에 성공했습니다. 다음 단계로 진행할 수 있습니다.",
-      "testFailed": "연결 테스트 실패",
-      "testFailedGeneric": "Oracle 데이터베이스에 연결할 수 없습니다. 연결 정보와 자격 증명을 확인하십시오.",
-      "setupCompleteSuccess": "연결 테스트를 통과했습니다. 다음을 선택하여 계속하십시오.",
-      "setupIncompleteError": "계속하기 전에 연결을 테스트하십시오. 먼저 \"연결 테스트\"를 선택하십시오.",
-      "setupIncompleteHint": "다음 단계로 진행하기 전에 연결을 테스트하여 설정을 확인하십시오."
-    },
-    "permissionCheck": {
-      "noConnection": "구성된 연결이 없습니다. 뒤로 돌아가 연결을 구성하십시오.",
-      "checking": "권한을 확인하는 중...",
-      "errorHeader": "권한 확인 실패",
-      "environmentHeader": "환경 정보",
-      "version": "Oracle 버전",
-      "instanceName": "인스턴스 이름",
-      "hostName": "호스트 이름",
-      "databaseName": "데이터베이스 이름",
-      "cdb": "컨테이너 데이터베이스 (CDB)",
-      "rac": "Real Application Clusters (RAC)",
-      "awr": "Automatic Workload Repository (AWR)",
-      "pdbs": "플러거블 데이터베이스",
-      "permissionsHeader": "권한",
-      "viewColumn": "뷰 / 테이블",
-      "requiredColumn": "필수",
-      "statusColumn": "상태",
-      "allGranted": "모든 권한이 부여되었습니다. 데이터 수집으로 진행할 수 있습니다.",
-      "optionalMissing": "{{count}}개의 선택적 권한이 부여되지 않았습니다. 제한된 데이터로 수집이 계속됩니다.",
-      "requiredMissing": "필수 권한 누락",
-      "requiredMissingMessage": "{{count}}개의 필수 권한이 부여되지 않았습니다. 필수 권한을 부여하고 다시 시도하십시오."
+      "skipPdbDiscovery": "PDB 디스커버리 건너뛰기 (비CDB 환경의 경우)"
     },
     "collection": {
       "progressLabel": "데이터 수집 진행률",
@@ -960,7 +952,7 @@
       "selectRegion": "리전 선택",
       "totalRecords": "총 레코드 수",
       "targetRegion": "대상 리전",
-      "importInfo": "가져오기를 수행하면 수집된 데이터가 새 CSV 리비전으로 디스커버리 인벤토리에 업로드됩니다. 가져온 후 데이터를 검토하고 편집할 수 있습니다.",
+      "importInfo": "가져오기를 수행하면 수집된 데이터베이스가 디스커버리 인벤토리에 추가되고, 이미 있는 데이터베이스는 업데이트됩니다. 인벤토리의 다른 데이터베이스는 유지됩니다. 가져온 후 데이터를 검토하고 편집할 수 있습니다.",
       "importButton": "디스커버리로 가져오기",
       "importSuccess": "가져오기 성공",
       "importSuccessMessage": "수집된 데이터가 디스커버리 인벤토리로 가져와졌습니다.",
@@ -1714,6 +1706,11 @@
       "performance": {
         "title": "성능 메트릭"
       }
+    }
+  },
+  "sqlServerCollector": {
+    "review": {
+      "importInfo": "가져오기를 수행하면 수집된 데이터베이스가 디스커버리 인벤토리에 추가되고, 이미 있는 데이터베이스는 업데이트됩니다. 인벤토리의 다른 데이터베이스는 유지됩니다. 가져온 후 데이터를 검토하고 편집할 수 있습니다."
     }
   }
 }

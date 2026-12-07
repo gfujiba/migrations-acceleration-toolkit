@@ -2,12 +2,19 @@
  * Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
  * SPDX-License-Identifier: Apache-2.0
  */
-import React, { useReducer, useCallback, useMemo, useState } from 'react';
+import React, {
+  useReducer,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   QueryClient,
   QueryClientProvider,
   useMutation,
+  useQuery,
 } from '@tanstack/react-query';
 import Wizard from '@cloudscape-design/components/wizard';
 import {
@@ -18,155 +25,123 @@ import {
 import {
   AWS_REGIONS,
   buildImportCsv,
+  findIdentifierConflicts,
   type CollectionCsv,
+  type ExistingDatabase,
   type RegionOption,
 } from './collector-csv';
-import UserSetupStep from './oracle-collector/UserSetupStep';
-import ConnectionStep from './oracle-collector/ConnectionStep';
-import PermissionCheckStep from './oracle-collector/PermissionCheckStep';
+import {
+  creationFor,
+  isRowAction,
+  newTargetRow,
+  readyConnectionIds,
+  reduceRows,
+  resetRows,
+  type RowAction,
+  type RowUpdate,
+} from './collector-targets';
+import PrepareTable from './collector-targets/PrepareTable';
+import { useTargetPreparation } from './collector-targets/useTargetPreparation';
+import TargetsStep from './oracle-collector/TargetsStep';
 import CollectionProgressStep from './oracle-collector/CollectionProgressStep';
 import ReviewImportStep from './oracle-collector/ReviewImportStep';
+import {
+  DEFAULT_ORACLE_SETTINGS,
+  emptyEndpoint,
+  nameOf,
+  oracleSteps,
+  sameDatabase,
+  targetProblems,
+  type OracleEndpoint,
+  type OracleRow,
+  type OracleTargetSettings,
+} from './oracle-collector/targets';
 
-// ─── Types ──────────────────────────────────────────────────────────────────
+// ─── State ──────────────────────────────────────────────────────────────────
 
-interface EnvironmentInfo {
-  version: string;
-  instanceName: string;
-  hostName: string;
-  databaseName: string;
-  isCdb: boolean;
-  isRac: boolean;
-  nodeCount: number;
-  hasAwr: boolean;
-  awrRetentionDays: number | null;
-  pdbs: Array<{ name: string; conId: number; openMode: string }>;
-}
+const STEP_TARGETS = 0;
+const STEP_PREPARE = 1;
+const STEP_COLLECT = 2;
+const STEP_REVIEW = 3;
 
-interface PermissionEntry {
-  view: string;
-  purpose: string;
-  required: boolean;
-  granted: boolean;
-}
-
-type UserScope = 'pdb' | 'cdb';
-
-interface WizardState {
+export interface WizardState {
   activeStep: number;
-  host: string;
-  port: number;
-  connectType: 'SID' | 'SERVICE_NAME';
-  connectValue: string;
-  username: string;
-  password: string;
-  userScope: UserScope;
-  userSetupCompleted: boolean;
-  connectionId: string | null;
-  connectionTested: boolean;
-  oracleVersion: '11g' | '12c+';
-  skipPdbDiscovery: boolean;
-  environment: EnvironmentInfo | null;
-  permissions: PermissionEntry[] | null;
-  allRequiredGranted: boolean;
+  settings: OracleTargetSettings;
+  rows: OracleRow[];
   collectionToken: string | null;
   collectionCompleted: boolean;
   collectedCsv: CollectionCsv | null;
   collectedCsvError: string | null;
+  /** Keyed by `rowKeyOf`, so two instances' same-named databases stay apart. */
   clusterNameEdits: Record<string, string>;
+  /** Database Identifier renames keyed by `rowKeyOf`. */
+  dbIdentifierEdits: Record<string, string>;
   targetRegion: RegionOption;
   importCompleted: boolean;
 }
 
-type WizardAction =
+export type WizardAction =
+  | RowAction<OracleEndpoint>
   | { type: 'SET_STEP'; step: number }
-  | {
-      type: 'SET_CONNECTION_INFO';
-      payload: Partial<
-        Pick<
-          WizardState,
-          | 'host'
-          | 'port'
-          | 'connectType'
-          | 'connectValue'
-          | 'username'
-          | 'password'
-        >
-      >;
-    }
-  | { type: 'SET_CONNECTION_ID'; connectionId: string }
-  | { type: 'SET_CONNECTION_TESTED'; success: boolean }
-  | { type: 'SET_ORACLE_VERSION'; oracleVersion: '11g' | '12c+' }
-  | { type: 'SET_SKIP_PDB_DISCOVERY'; skipPdbDiscovery: boolean }
-  | { type: 'SET_USER_SCOPE'; userScope: UserScope }
-  | { type: 'SET_USER_SETUP_COMPLETED' }
-  | {
-      type: 'SET_PERMISSIONS_RESULT';
-      environment: EnvironmentInfo;
-      permissions: PermissionEntry[];
-      allRequiredGranted: boolean;
-    }
+  | { type: 'SET_SETTINGS'; change: Partial<OracleTargetSettings> }
   | { type: 'SET_COLLECTION_TOKEN'; collectionToken: string }
   | { type: 'SET_COLLECTION_COMPLETED' }
   | { type: 'SET_COLLECTED_CSV'; collectedCsv: CollectionCsv }
   | { type: 'SET_COLLECTED_CSV_ERROR'; collectedCsvError: string }
-  | { type: 'SET_CLUSTER_NAME_EDIT'; dbIdentifier: string; clusterName: string }
+  | { type: 'SET_CLUSTER_NAME_EDIT'; rowKey: string; clusterName: string }
+  | { type: 'SET_DB_IDENTIFIER_EDIT'; rowKey: string; dbIdentifier: string }
   | { type: 'SET_TARGET_REGION'; targetRegion: RegionOption }
   | { type: 'SET_IMPORT_COMPLETED' }
   | { type: 'RESET' };
 
-// ─── Reducer ────────────────────────────────────────────────────────────────
+export const newRow = newTargetRow<OracleEndpoint>;
 
-const INITIAL_STATE: WizardState = {
-  activeStep: 0,
-  host: '',
-  port: 1521,
-  connectType: 'SERVICE_NAME',
-  connectValue: '',
-  username: 'mat_collector',
-  password: '',
-  userScope: 'pdb',
-  userSetupCompleted: false,
-  connectionId: null,
-  connectionTested: false,
-  oracleVersion: '12c+',
-  skipPdbDiscovery: false,
-  environment: null,
-  permissions: null,
-  allRequiredGranted: false,
+export const INITIAL_STATE: WizardState = {
+  activeStep: STEP_TARGETS,
+  settings: DEFAULT_ORACLE_SETTINGS,
+  rows: [],
   collectionToken: null,
   collectionCompleted: false,
   collectedCsv: null,
   collectedCsvError: null,
   clusterNameEdits: {},
+  dbIdentifierEdits: {},
   targetRegion: AWS_REGIONS[0],
   importCompleted: false,
 };
 
-function wizardReducer(state: WizardState, action: WizardAction): WizardState {
+/** Settings whose change means every new row must be prepared again. */
+const SETTINGS_THAT_RESET_ROWS: ReadonlyArray<keyof OracleTargetSettings> = [
+  'collectorUsername',
+  'collectorPassword',
+  'userCreation',
+  'creationPerRow',
+  'skipPdbDiscovery',
+];
+
+export function wizardReducer(
+  state: WizardState,
+  action: WizardAction,
+): WizardState {
+  if (isRowAction<OracleEndpoint>(action)) {
+    return {
+      ...state,
+      rows: reduceRows(state.rows, action, sameDatabase, (e) => !!e.host),
+    };
+  }
   switch (action.type) {
     case 'SET_STEP':
       return { ...state, activeStep: action.step };
-    case 'SET_CONNECTION_INFO':
-      return { ...state, ...action.payload };
-    case 'SET_CONNECTION_ID':
-      return { ...state, connectionId: action.connectionId };
-    case 'SET_CONNECTION_TESTED':
-      return { ...state, connectionTested: action.success };
-    case 'SET_ORACLE_VERSION':
-      return { ...state, oracleVersion: action.oracleVersion };
-    case 'SET_SKIP_PDB_DISCOVERY':
-      return { ...state, skipPdbDiscovery: action.skipPdbDiscovery };
-    case 'SET_USER_SCOPE':
-      return { ...state, userScope: action.userScope };
-    case 'SET_USER_SETUP_COMPLETED':
-      return { ...state, userSetupCompleted: true };
-    case 'SET_PERMISSIONS_RESULT':
+    case 'SET_SETTINGS': {
+      const resetsRows = SETTINGS_THAT_RESET_ROWS.some(
+        (k) => k in action.change,
+      );
       return {
         ...state,
-        environment: action.environment,
-        permissions: action.permissions,
-        allRequiredGranted: action.allRequiredGranted,
+        settings: { ...state.settings, ...action.change },
+        rows: resetsRows ? resetRows(state.rows) : state.rows,
       };
+    }
     case 'SET_COLLECTION_TOKEN':
       return { ...state, collectionToken: action.collectionToken };
     case 'SET_COLLECTION_COMPLETED':
@@ -180,7 +155,15 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
         ...state,
         clusterNameEdits: {
           ...state.clusterNameEdits,
-          [action.dbIdentifier]: action.clusterName,
+          [action.rowKey]: action.clusterName,
+        },
+      };
+    case 'SET_DB_IDENTIFIER_EDIT':
+      return {
+        ...state,
+        dbIdentifierEdits: {
+          ...state.dbIdentifierEdits,
+          [action.rowKey]: action.dbIdentifier,
         },
       };
     case 'SET_TARGET_REGION':
@@ -188,11 +171,37 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
     case 'SET_IMPORT_COMPLETED':
       return { ...state, importCompleted: true };
     case 'RESET':
-      return { ...INITIAL_STATE };
+      // Collecting again keeps the shared settings, not the rows.
+      return { ...INITIAL_STATE, settings: state.settings };
     default:
       return state;
   }
 }
+
+// ─── Prepare step ────────────────────────────────────────────────────────────
+
+/** Prepares the rows not tried yet as soon as it is shown. */
+const PrepareStep: React.FC<{
+  rows: OracleRow[];
+  running: boolean;
+  run: (retryFailed: boolean) => Promise<void>;
+  onToggleExclude: (key: string) => void;
+  errorText?: string;
+}> = ({ rows, running, run, onToggleExclude, errorText }) => {
+  useEffect(() => {
+    void run(false);
+  }, [run]);
+  return (
+    <PrepareTable
+      rows={rows}
+      nameOf={(row) => nameOf(row.endpoint)}
+      running={running}
+      onRetry={() => void run(true)}
+      onToggleExclude={onToggleExclude}
+      errorText={errorText}
+    />
+  );
+};
 
 // ─── Wizard Content ─────────────────────────────────────────────────────────
 
@@ -200,6 +209,7 @@ interface WizardContentProps {
   token: string;
   engineUrl: string;
   migrationId: string;
+  client: ReturnType<typeof createEngineDatabaseApiClient>;
   onComplete: () => void;
   onCancel: () => void;
 }
@@ -208,6 +218,7 @@ const WizardContent: React.FC<WizardContentProps> = ({
   token,
   engineUrl,
   migrationId,
+  client,
   onComplete,
   onCancel,
 }) => {
@@ -222,35 +233,83 @@ const WizardContent: React.FC<WizardContentProps> = ({
     }),
   );
 
-  // ─── Step completion checks ───────────────────────────────────────────────
+  // ─── Preparation ──────────────────────────────────────────────────────────
+
+  const steps = useMemo(
+    () => oracleSteps(client, state.settings),
+    [client, state.settings],
+  );
+  const handlePatchRow = useCallback(
+    (key: string, change: RowUpdate<OracleEndpoint>) =>
+      dispatch({ type: 'PATCH_ROW', key, change }),
+    [],
+  );
+  const { running, run } = useTargetPreparation({
+    rows: state.rows,
+    creationOf: (row) =>
+      creationFor(
+        row,
+        state.settings.userCreation,
+        state.settings.creationPerRow,
+      ),
+    steps,
+    onUpdate: handlePatchRow,
+  });
+
+  const problems = useMemo(
+    () => targetProblems(state.rows, state.settings),
+    [state.rows, state.settings],
+  );
+  const readyIds = useMemo(() => readyConnectionIds(state.rows), [state.rows]);
+
+  // ─── Review: clashes with the inventory ───────────────────────────────────
+
+  // The databases already in the inventory, so the review step can flag a
+  // collected one that would clash with a different database of the same
+  // name. An inventory with nothing uploaded yet has none.
+  const inventoryQuery = useQuery({
+    ...api.discovery.getInventory.queryOptions({ token }),
+    enabled: state.activeStep === STEP_REVIEW,
+    retry: false,
+  });
+  const existingDatabases: ExistingDatabase[] = useMemo(
+    () =>
+      (inventoryQuery.data?.records ?? []).map((r) => ({
+        dbIdentifier: r.dbIdentifier,
+        sourceHost: typeof r.sourceHost === 'string' ? r.sourceHost : undefined,
+        cdbName: typeof r.cdbName === 'string' ? r.cdbName : undefined,
+      })),
+    [inventoryQuery.data],
+  );
+  const identifierConflicts = useMemo(
+    () =>
+      findIdentifierConflicts({
+        rows: state.collectedCsv?.rows ?? [],
+        dbIdentifierEdits: state.dbIdentifierEdits,
+        existing: existingDatabases,
+      }),
+    [state.collectedCsv, state.dbIdentifierEdits, existingDatabases],
+  );
+
+  // ─── Navigation ───────────────────────────────────────────────────────────
 
   const isStepComplete = useCallback(
     (stepIndex: number): boolean => {
       switch (stepIndex) {
-        case 0:
-          return (
-            !!state.host &&
-            !!state.connectValue &&
-            !!state.username &&
-            !!state.password &&
-            state.userSetupCompleted
-          );
-        case 1:
-          return !!state.connectionId && state.connectionTested;
-        case 2:
-          return state.allRequiredGranted;
-        case 3:
+        case STEP_TARGETS:
+          return problems.length === 0;
+        case STEP_PREPARE:
+          return !running && readyIds.length > 0;
+        case STEP_COLLECT:
           return state.collectionCompleted;
-        case 4:
+        case STEP_REVIEW:
           return true;
         default:
           return false;
       }
     },
-    [state],
+    [problems, running, readyIds, state.collectionCompleted],
   );
-
-  // ─── Navigation handler ───────────────────────────────────────────────────
 
   const handleNavigate = useCallback(
     ({
@@ -259,129 +318,34 @@ const WizardContent: React.FC<WizardContentProps> = ({
       detail: { requestedStepIndex: number; reason: string };
     }) => {
       const { requestedStepIndex } = detail;
-
-      // Backward navigation is always allowed
       if (requestedStepIndex < state.activeStep) {
+        setNavigationAttempted(false);
         dispatch({ type: 'SET_STEP', step: requestedStepIndex });
         return;
       }
-
-      // Forward: validate all steps up to the target
       for (let i = state.activeStep; i < requestedStepIndex; i++) {
         if (!isStepComplete(i)) {
           setNavigationAttempted(true);
           return;
         }
       }
-
       setNavigationAttempted(false);
       dispatch({ type: 'SET_STEP', step: requestedStepIndex });
     },
     [state.activeStep, isStepComplete],
   );
 
-  // ─── Dispatch callbacks ───────────────────────────────────────────────────
+  // ─── Row callbacks ────────────────────────────────────────────────────────
 
-  const handleConnectionInfoChange = useCallback(
-    (
-      info: Partial<
-        Pick<
-          WizardState,
-          | 'host'
-          | 'port'
-          | 'connectType'
-          | 'connectValue'
-          | 'username'
-          | 'password'
-        >
-      >,
-    ) => {
-      dispatch({ type: 'SET_CONNECTION_INFO', payload: info });
-    },
-    [],
-  );
-
-  const handleConnectionCreated = useCallback((connectionId: string) => {
-    dispatch({ type: 'SET_CONNECTION_ID', connectionId });
-  }, []);
-
-  const handleConnectionTested = useCallback((success: boolean) => {
-    dispatch({ type: 'SET_CONNECTION_TESTED', success });
-  }, []);
-
-  const handleVersionChange = useCallback((oracleVersion: '11g' | '12c+') => {
-    dispatch({ type: 'SET_ORACLE_VERSION', oracleVersion });
-  }, []);
-
-  const handleSkipPdbChange = useCallback((skipPdbDiscovery: boolean) => {
-    dispatch({ type: 'SET_SKIP_PDB_DISCOVERY', skipPdbDiscovery });
-  }, []);
-
-  const handleUserScopeChange = useCallback((userScope: UserScope) => {
-    dispatch({ type: 'SET_USER_SCOPE', userScope });
-  }, []);
-
-  const handleUserSetupCompleted = useCallback(() => {
-    dispatch({ type: 'SET_USER_SETUP_COMPLETED' });
-  }, []);
-
-  const effectiveUsername = useMemo(() => {
-    const name = state.username || 'mat_collector';
-    if (state.userScope !== 'cdb') return name;
-    const upper = name.toUpperCase();
-    if (upper.startsWith('C##')) return name;
-    return `C##${name}`;
-  }, [state.username, state.userScope]);
-
-  const handlePermissionsChecked = useCallback(
-    (
-      environment: EnvironmentInfo,
-      permissions: PermissionEntry[],
-      allRequiredGranted: boolean,
-    ) => {
-      dispatch({
-        type: 'SET_PERMISSIONS_RESULT',
-        environment,
-        permissions,
-        allRequiredGranted,
-      });
-    },
-    [],
-  );
-
-  const handleCollectionTokenSet = useCallback((collectionToken: string) => {
-    dispatch({ type: 'SET_COLLECTION_TOKEN', collectionToken });
-  }, []);
-
-  const handleCollectionCompleted = useCallback(() => {
-    dispatch({ type: 'SET_COLLECTION_COMPLETED' });
-  }, []);
-
-  const handleCollectAgain = useCallback(() => {
-    dispatch({ type: 'RESET' });
-  }, []);
-
-  const handleCollectedCsvLoaded = useCallback(
-    (collectedCsv: CollectionCsv) => {
-      dispatch({ type: 'SET_COLLECTED_CSV', collectedCsv });
-    },
-    [],
-  );
-
-  const handleCollectedCsvError = useCallback((collectedCsvError: string) => {
-    dispatch({ type: 'SET_COLLECTED_CSV_ERROR', collectedCsvError });
-  }, []);
-
-  const handleClusterNameChange = useCallback(
-    (dbIdentifier: string, clusterName: string) => {
-      dispatch({ type: 'SET_CLUSTER_NAME_EDIT', dbIdentifier, clusterName });
-    },
-    [],
-  );
-
-  const handleTargetRegionChange = useCallback((targetRegion: RegionOption) => {
-    dispatch({ type: 'SET_TARGET_REGION', targetRegion });
-  }, []);
+  const handleAddEmpty = useCallback(() => {
+    // A new row starts on the port of the one above it, the usual case for
+    // several databases on one listener.
+    const last = state.rows[state.rows.length - 1];
+    dispatch({
+      type: 'ADD_ROWS',
+      rows: [newRow(emptyEndpoint(last?.endpoint.port ?? 1521))],
+    });
+  }, [state.rows]);
 
   // ─── Import / submit ──────────────────────────────────────────────────────
 
@@ -389,7 +353,7 @@ const WizardContent: React.FC<WizardContentProps> = ({
   // the wizard imports the collected records first and only navigates away
   // once they are in the Discovery inventory.
   const importPending =
-    state.activeStep === 4 &&
+    state.activeStep === STEP_REVIEW &&
     !state.importCompleted &&
     !!state.collectedCsv &&
     state.collectedCsv.rows.length > 0;
@@ -398,32 +362,47 @@ const WizardContent: React.FC<WizardContentProps> = ({
   // it would read "Done" and finish without importing anything. A download
   // failure releases it so the user is not trapped on the step.
   const awaitingCollectedCsv =
-    state.activeStep === 4 &&
+    state.activeStep === STEP_REVIEW &&
     state.collectionCompleted &&
     !state.collectedCsv &&
     !state.collectedCsvError;
+
+  const [importBlocked, setImportBlocked] = useState(false);
 
   const handleSubmit = useCallback(() => {
     if (!importPending || !state.collectedCsv) {
       onComplete();
       return;
     }
+    // A clashing identifier would be refused by the import; have it renamed
+    // first rather than lose the database.
+    if (identifierConflicts.size > 0) {
+      setImportBlocked(true);
+      return;
+    }
+    setImportBlocked(false);
 
+    // Merge: the databases already in the inventory, from an earlier
+    // collection or another instance, stay there.
     uploadMutation.mutate({
       token,
       csvContent: buildImportCsv({
         csv: state.collectedCsv,
         targetRegion: state.targetRegion.value,
         clusterNameEdits: state.clusterNameEdits,
+        dbIdentifierEdits: state.dbIdentifierEdits,
       }),
       fileName: `oracle-collection-${state.collectionToken}.csv`,
       comment: `Oracle Data Collector auto-import (collection: ${state.collectionToken})`,
+      mode: 'merge',
     });
   }, [
     importPending,
+    identifierConflicts,
     state.collectedCsv,
     state.targetRegion,
     state.clusterNameEdits,
+    state.dbIdentifierEdits,
     state.collectionToken,
     token,
     uploadMutation,
@@ -459,58 +438,41 @@ const WizardContent: React.FC<WizardContentProps> = ({
       activeStepIndex={state.activeStep}
       steps={[
         {
-          title: t('oracleCollector.steps.userSetup'),
-          description: t('oracleCollector.stepDescriptions.userSetup'),
+          title: t('collector.targets.stepTitle'),
+          description: t('collector.targets.stepDescription'),
           content: (
-            <UserSetupStep
-              host={state.host}
-              port={state.port}
-              connectType={state.connectType}
-              connectValue={state.connectValue}
-              username={state.username}
-              password={state.password}
-              userScope={state.userScope}
-              oracleVersion={state.oracleVersion}
-              userSetupCompleted={state.userSetupCompleted}
-              navigationAttempted={navigationAttempted}
-              onConnectionInfoChange={handleConnectionInfoChange}
-              onUserScopeChange={handleUserScopeChange}
-              onVersionChange={handleVersionChange}
-              onUserSetupCompleted={handleUserSetupCompleted}
+            <TargetsStep
+              client={client}
+              settings={state.settings}
+              rows={state.rows}
+              problems={navigationAttempted ? problems : []}
+              onSettingsChange={(change) =>
+                dispatch({ type: 'SET_SETTINGS', change })
+              }
+              onAddEmpty={handleAddEmpty}
+              onRowChange={(key, change) =>
+                dispatch({ type: 'EDIT_ROW', key, change })
+              }
+              onRemove={(key) => dispatch({ type: 'REMOVE_ROW', key })}
             />
           ),
         },
         {
-          title: t('oracleCollector.steps.connection'),
-          description: t('oracleCollector.stepDescriptions.connection'),
+          title: t('collector.prepare.stepTitle'),
+          description: t('collector.prepare.stepDescription'),
           content: (
-            <ConnectionStep
-              host={state.host}
-              port={state.port}
-              connectType={state.connectType}
-              connectValue={state.connectValue}
-              username={effectiveUsername}
-              password={state.password}
-              oracleVersion={state.oracleVersion}
-              skipPdbDiscovery={state.skipPdbDiscovery}
-              connectionId={state.connectionId}
-              connectionTested={state.connectionTested}
-              navigationAttempted={navigationAttempted}
-              onConnectionInfoChange={handleConnectionInfoChange}
-              onConnectionCreated={handleConnectionCreated}
-              onConnectionTested={handleConnectionTested}
-              onVersionChange={handleVersionChange}
-              onSkipPdbChange={handleSkipPdbChange}
-            />
-          ),
-        },
-        {
-          title: t('oracleCollector.steps.permissionCheck'),
-          description: t('oracleCollector.stepDescriptions.permissionCheck'),
-          content: (
-            <PermissionCheckStep
-              connectionId={state.connectionId}
-              onPermissionsChecked={handlePermissionsChecked}
+            <PrepareStep
+              rows={state.rows}
+              running={running}
+              run={run}
+              onToggleExclude={(key) =>
+                dispatch({ type: 'TOGGLE_EXCLUDE', key })
+              }
+              errorText={
+                navigationAttempted && !running && readyIds.length === 0
+                  ? t('collector.prepare.noneReady')
+                  : undefined
+              }
             />
           ),
         },
@@ -521,10 +483,14 @@ const WizardContent: React.FC<WizardContentProps> = ({
             <CollectionProgressStep
               engineUrl={engineUrl}
               migrationId={migrationId}
-              connectionId={state.connectionId}
+              connectionIds={readyIds}
               collectionToken={state.collectionToken}
-              onCollectionTokenSet={handleCollectionTokenSet}
-              onCollectionCompleted={handleCollectionCompleted}
+              onCollectionTokenSet={(collectionToken) =>
+                dispatch({ type: 'SET_COLLECTION_TOKEN', collectionToken })
+              }
+              onCollectionCompleted={() =>
+                dispatch({ type: 'SET_COLLECTION_COMPLETED' })
+              }
             />
           ),
         },
@@ -538,15 +504,41 @@ const WizardContent: React.FC<WizardContentProps> = ({
               collectedCsv={state.collectedCsv}
               collectedCsvError={state.collectedCsvError}
               clusterNameEdits={state.clusterNameEdits}
+              dbIdentifierEdits={state.dbIdentifierEdits}
+              identifierConflicts={identifierConflicts}
+              importBlocked={importBlocked && identifierConflicts.size > 0}
               targetRegion={state.targetRegion}
               importCompleted={state.importCompleted}
               importError={uploadMutation.error?.message ?? null}
               importWarnings={uploadMutation.data?.warnings ?? null}
-              onCollectedCsvLoaded={handleCollectedCsvLoaded}
-              onCollectedCsvError={handleCollectedCsvError}
-              onClusterNameChange={handleClusterNameChange}
-              onTargetRegionChange={handleTargetRegionChange}
-              onCollectAgain={handleCollectAgain}
+              importCounts={
+                uploadMutation.data
+                  ? {
+                      added: uploadMutation.data.addedCount,
+                      updated: uploadMutation.data.updatedCount,
+                    }
+                  : null
+              }
+              onCollectedCsvLoaded={(collectedCsv) =>
+                dispatch({ type: 'SET_COLLECTED_CSV', collectedCsv })
+              }
+              onCollectedCsvError={(collectedCsvError) =>
+                dispatch({ type: 'SET_COLLECTED_CSV_ERROR', collectedCsvError })
+              }
+              onClusterNameChange={(rowKey, clusterName) =>
+                dispatch({ type: 'SET_CLUSTER_NAME_EDIT', rowKey, clusterName })
+              }
+              onDbIdentifierChange={(rowKey, dbIdentifier) =>
+                dispatch({
+                  type: 'SET_DB_IDENTIFIER_EDIT',
+                  rowKey,
+                  dbIdentifier,
+                })
+              }
+              onTargetRegionChange={(targetRegion) =>
+                dispatch({ type: 'SET_TARGET_REGION', targetRegion })
+              }
+              onCollectAgain={() => dispatch({ type: 'RESET' })}
             />
           ),
         },
@@ -578,7 +570,7 @@ const OracleCollectorWizard: React.FC<OracleCollectorWizardProps> = (props) => {
         trpcClient={trpcClient}
         queryClient={queryClient}
       >
-        <WizardContent {...props} />
+        <WizardContent {...props} client={trpcClient} />
       </EngineDatabaseApiContext.TRPCProvider>
     </QueryClientProvider>
   );

@@ -802,10 +802,79 @@
   "collector": {
     "selectDbType": "选择数据库类型",
     "startButton": "启动数据库收集器",
-    "startButtonExisting": "从数据库收集",
+    "startButtonExisting": "收集更多数据库",
     "startDescription": "通过直接连接到您的数据库，自动收集数据库元数据。",
     "dbTypes": {
       "oracle": "Oracle 数据库"
+    },
+    "targets": {
+      "stepTitle": "数据库",
+      "stepDescription": "输入要收集的所有数据库及其共用的设置。",
+      "settingsHeader": "共用设置",
+      "settingsDescription": "用于上方所有数据库，除非某行另有指定。",
+      "methodAutomatic": "自动",
+      "methodAutomaticDescription": "MAT 使用下方的 DBA 凭证在每个数据库上创建收集器用户。用户已存在时，MAT 直接使用该用户。",
+      "methodManual": "手动",
+      "methodManualDescription": "由 DBA 创建收集器用户。如果尚未创建，请选择“生成脚本”，请 DBA 在每个数据库上运行该 SQL 后再继续。如果已经存在，直接继续即可。",
+      "creationPerRow": "为每个数据库选择创建方式",
+      "creationColumn": "创建方式",
+      "dbaPerRow": "为每个数据库输入 DBA 凭证",
+      "adminPerRow": "为每台服务器输入管理员凭证",
+      "serviceColumn": "服务名 / SID",
+      "header": "要收集的数据库",
+      "description": "此处列出的所有数据库会一起准备并收集。",
+      "nameColumn": "数据库",
+      "addRow": "添加数据库",
+      "remove": "移除",
+      "empty": "尚未列出数据库。请选择“添加数据库”。"
+    },
+    "collection": {
+      "connectionsHeader": "数据库",
+      "statusColumn": "状态",
+      "targetColumn": "正在收集",
+      "status": {
+        "pending": "等待中",
+        "running": "正在收集",
+        "completed": "已收集",
+        "failed": "失败"
+      },
+      "partialHeader": "部分数据库未能收集",
+      "partialMessage": "{{failed}} 收集失败。您可以导入已收集的数据库，其余的可稍后再次运行收集器添加。"
+    },
+    "review": {
+      "importCounts": "已向清单添加 {{added}} 个数据库，更新 {{updated}} 个。清单中原有的数据库均已保留。",
+      "sourceHostColumn": "源主机",
+      "conflictDuplicate": "与本次收集中的 {{other}} 同名",
+      "conflictExisting": "与清单中已有的另一个数据库 {{other}} 同名",
+      "useSuggestion": "使用 {{suggestion}}",
+      "conflictsHeader": "{{count}} 个数据库需要使用不同的数据库标识符",
+      "conflictsMessage": "两个数据库不能使用相同的数据库标识符：MAT 会用它为每个数据库的 AWS 资源命名。请在导入前重命名突出显示的行。",
+      "duplicateServersHeader": "同一服务器被收集了多次",
+      "duplicateServersMessage": "{{servers}} 来自多个连接。请从列表中移除重复的连接后重新收集：清单中每台服务器只保留一行。"
+    },
+    "prepare": {
+      "stepTitle": "准备",
+      "stepDescription": "在所有数据库上同时创建收集器用户，然后连接并检查权限。",
+      "header": "各数据库的准备情况",
+      "statusColumn": "状态",
+      "errorColumn": "原因",
+      "status": {
+        "idle": "等待中",
+        "provisioning": "正在创建用户",
+        "saving": "正在保存连接",
+        "testing": "正在连接",
+        "checking": "正在检查权限",
+        "ready": "就绪",
+        "failed": "失败",
+        "excluded": "已排除"
+      },
+      "retry": "重试失败项",
+      "exclude": "排除",
+      "include": "包含",
+      "someFailed": "部分数据库未能准备",
+      "someFailedMessage": "{{ready}} 个就绪，{{failed}} 个失败。可返回上一步修正失败的行，在原因解决后重试，或将其排除。“下一步”会收集已就绪的数据库。",
+      "allReady": "所有数据库均可收集。",
+      "noneReady": "没有已就绪的数据库。请先修正失败的行或重试。"
     }
   },
   "oracleCollector": {
@@ -820,16 +889,10 @@
       "optional": "可选"
     },
     "steps": {
-      "userSetup": "创建用户",
-      "connection": "连接与测试",
-      "permissionCheck": "检查权限",
       "collection": "收集数据",
       "reviewImport": "审核与导入"
     },
     "stepDescriptions": {
-      "userSetup": "创建收集器用于读取元数据的专用 Oracle 用户。仅读取系统视图，绝不读取应用程序数据。",
-      "connection": "验证收集器能否使用上一步创建的用户连接到源 Oracle 数据库。",
-      "permissionCheck": "确认收集器用户可以读取元数据收集所需的所有系统视图。",
       "collection": "对源数据库运行只读元数据收集。这可能需要几分钟。",
       "reviewImport": "查看收集到的实例并将其导入迁移清单。"
     },
@@ -839,100 +902,29 @@
     "startDescription": "通过直接连接到您的 Oracle 数据库，自动收集数据库元数据。",
     "userSetup": {
       "infoAlert": "为 Oracle 数据收集器创建专用数据库用户。此用户需要对系统视图具有只读访问权限以进行元数据收集。",
-      "connectionDetailsHeader": "Oracle 数据库连接",
-      "connectionDetailsDescription": "输入将创建收集器用户的源 Oracle 数据库的连接详情。",
       "hostLabel": "主机",
-      "hostDescription": "Oracle 数据库服务器的主机名或 IP 地址。",
       "portLabel": "端口",
-      "portDescription": "Oracle 监听器端口（默认：1521）。",
       "connectMethodLabel": "连接方式",
       "serviceName": "服务名称",
       "sid": "SID",
-      "serviceNameLabel": "服务名称",
-      "serviceNameDescription": "用于连接数据库的 Oracle 服务名称。",
-      "sidLabel": "SID",
-      "sidDescription": "数据库实例的 Oracle 系统标识符 (SID)。",
-      "creationMethodHeader": "收集器用户设置",
-      "creationMethodDescription": "将创建一个具有只读权限的专用 Oracle 用户用于元数据收集。请选择创建此用户的方式。",
       "creationMethodLabel": "创建方式",
-      "creationMethodFieldDescription": "选择创建收集器用户的方式。",
-      "methodScript": "显示 SQL 脚本（手动）",
-      "methodScriptDescription": "生成一个 SQL 脚本。将其复制并以 DBA 身份在 SQL*Plus 或 SQL Developer 中手动执行。",
-      "methodAutomatic": "自动执行",
-      "methodAutomaticDescription": "在下方提供现有 DBA 凭据，工具将自动连接并创建用户。",
       "collectorUsernameLabel": "收集器用户名",
       "collectorUsernameDescription": "将为数据收集创建的新 Oracle 用户。此用户将拥有对系统视图的只读访问权限。",
       "collectorPasswordLabel": "收集器密码",
       "collectorPasswordDescription": "新收集器用户的密码。必须满足 Oracle 密码策略要求。",
       "generateScript": "生成脚本",
-      "copyScript": "复制脚本",
-      "scriptCopied": "已复制！",
-      "dbaCredentialsHeader": "DBA 凭据",
-      "dbaCredentialsDescription": "需要具有 DBA 权限的现有 Oracle 用户（如 SYS、SYSTEM）来创建收集器用户。",
       "dbaUsernameLabel": "DBA 用户名",
       "dbaUsernameDescription": "具有 CREATE USER 和 GRANT 权限的现有 Oracle 用户（如 SYSTEM）。",
       "dbaPasswordLabel": "DBA 密码",
-      "dbaPasswordDescription": "上述 DBA 用户的密码。",
       "userScopeLabel": "用户范围",
-      "userScopeDescription": "选择创建本地 PDB 用户还是可访问所有 PDB 的 CDB 公共用户。",
       "scopePdb": "PDB 本地用户",
-      "scopePdbDescription": "在单个 PDB 中创建用户。服务名称必须指向目标 PDB。",
-      "scopeCdb": "CDB 公共用户（C## 前缀）",
-      "scopeCdbDescription": "在 CDB 根中创建公共用户，可访问所有 PDB。适用于多 PDB 环境。",
-      "cdbUsernamePreview": "用户将创建为：{{username}}",
-      "cdbWarningPdb": "上方的服务名称必须指向 PDB（如 FREEPDB1），而非 CDB 根（如 FREE）。如需在 CDB 根中创建用户，请切换到 CDB 公共用户模式。",
-      "cdbInfoCdb": "服务名称必须指向 CDB 根（如 FREE），而非 PDB。公共用户将可从所有 PDB 访问。",
-      "executeProvision": "创建用户",
-      "provisionSuccess": "用户 {{username}} 创建成功。",
-      "provisionFailed": "用户创建失败",
-      "setupCompleteSuccess": "用户设置完成。选择「下一步」继续。",
-      "setupIncompleteError": "请在继续之前完成用户设置。请先生成脚本或创建用户。",
-      "setupIncompleteHint": "请生成 SQL 脚本或自动创建用户后再进行下一步。",
-      "validationRequired": "此字段为必填项。",
-      "validationHostRequired": "主机为必填项",
-      "validationServiceRequired": "服务名称 / SID 为必填项",
-      "validationPasswordRequired": "收集器密码为必填项",
-      "validationDbaUsernameRequired": "DBA 用户名为必填项",
-      "validationDbaPasswordRequired": "DBA 密码为必填项"
+      "scopeCdb": "CDB 公共用户（C## 前缀）"
     },
     "connection": {
-      "detailsHeader": "连接详情",
-      "configHeader": "配置",
       "oracleVersionLabel": "Oracle 版本",
       "version12c": "Oracle 12c 或更高版本",
       "version11g": "Oracle 11g",
-      "usernameLabel": "用户名",
-      "passwordLabel": "密码",
-      "skipPdbDiscovery": "跳过 PDB 发现（适用于非 CDB 环境）",
-      "testConnection": "测试连接",
-      "testSuccess": "连接成功。您可以继续下一步。",
-      "testFailed": "连接测试失败",
-      "testFailedGeneric": "无法连接到 Oracle 数据库。请检查您的连接详情和凭据。",
-      "setupCompleteSuccess": "连接测试通过。选择「下一步」继续。",
-      "setupIncompleteError": "在继续之前测试连接。先选择「测试连接」。",
-      "setupIncompleteHint": "请测试连接以验证您的设置后再进行下一步。"
-    },
-    "permissionCheck": {
-      "noConnection": "未配置连接。返回并配置连接。",
-      "checking": "正在检查权限...",
-      "errorHeader": "权限检查失败",
-      "environmentHeader": "环境信息",
-      "version": "Oracle 版本",
-      "instanceName": "实例名称",
-      "hostName": "主机名",
-      "databaseName": "数据库名称",
-      "cdb": "容器数据库 (CDB)",
-      "rac": "Real Application Clusters (RAC)",
-      "awr": "自动工作负载存储库 (AWR)",
-      "pdbs": "可插拔数据库",
-      "permissionsHeader": "权限",
-      "viewColumn": "视图 / 表",
-      "requiredColumn": "必需",
-      "statusColumn": "状态",
-      "allGranted": "所有权限均已授予。您可以继续数据收集。",
-      "optionalMissing": "{{count}} 个可选权限未授予。收集将继续但数据有限。",
-      "requiredMissing": "缺少必要权限",
-      "requiredMissingMessage": "{{count}} 个必要权限未授予。请授予所需权限后重试。"
+      "skipPdbDiscovery": "跳过 PDB 发现（适用于非 CDB 环境）"
     },
     "collection": {
       "progressLabel": "数据收集进度",
@@ -960,7 +952,7 @@
       "selectRegion": "选择区域",
       "totalRecords": "总记录数",
       "targetRegion": "目标区域",
-      "importInfo": "导入操作将把收集的数据作为新的 CSV 修订版本上传到发现清单。导入后您可以查看和编辑数据。",
+      "importInfo": "导入操作会将收集的数据库添加到发现清单，并更新清单中已有的数据库。清单中的其他数据库会保留。导入后您可以查看和编辑数据。",
       "importButton": "导入到发现清单",
       "importSuccess": "导入成功",
       "importSuccessMessage": "收集的数据已成功导入到发现清单。",
@@ -1714,6 +1706,11 @@
       "performance": {
         "title": "性能指标"
       }
+    }
+  },
+  "sqlServerCollector": {
+    "review": {
+      "importInfo": "导入操作会将收集的数据库添加到发现清单，并更新清单中已有的数据库。清单中的其他数据库会保留。导入后您可以查看和编辑数据。"
     }
   }
 }

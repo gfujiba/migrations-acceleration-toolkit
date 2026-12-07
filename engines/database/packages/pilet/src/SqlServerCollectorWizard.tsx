@@ -2,7 +2,13 @@
  * Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
  * SPDX-License-Identifier: Apache-2.0
  */
-import React, { useReducer, useCallback, useMemo, useState } from 'react';
+import React, {
+  useReducer,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   QueryClient,
@@ -18,52 +24,51 @@ import {
 import {
   AWS_REGIONS,
   buildImportCsv,
+  findIdentifierConflicts,
   type CollectionCsv,
   type RegionOption,
 } from './collector-csv';
-import UserSetupStep from './sqlserver-collector/UserSetupStep';
-import ConnectionStep from './sqlserver-collector/ConnectionStep';
-import PermissionCheckStep from './sqlserver-collector/PermissionCheckStep';
+import {
+  creationFor,
+  isRowAction,
+  newTargetRow,
+  readyConnectionIds,
+  reduceRows,
+  resetRows,
+  type RowAction,
+  type RowUpdate,
+} from './collector-targets';
+import PrepareTable from './collector-targets/PrepareTable';
+import { useTargetPreparation } from './collector-targets/useTargetPreparation';
+import TargetsStep from './sqlserver-collector/TargetsStep';
 import CollectionProgressStep from './sqlserver-collector/CollectionProgressStep';
 import ReviewImportStep from './sqlserver-collector/ReviewImportStep';
+import {
+  DEFAULT_SQLSERVER_SETTINGS,
+  emptyEndpoint,
+  nameOf,
+  sameDatabase,
+  sqlServerSteps,
+  targetProblems,
+  type SqlServerEndpoint,
+  type SqlServerRow,
+  type SqlServerTargetSettings,
+} from './sqlserver-collector/targets';
 
-// ─── Types ──────────────────────────────────────────────────────────────────
+/** The column a SQL Server collection names each server by. */
+const SERVER_NAME_COLUMN = 'Server Name';
 
-interface EnvironmentInfo {
-  version: string;
-  productLevel: string;
-  edition: string;
-  engineEdition: number;
-  instanceName: string;
-  hostName: string;
-  isClustered: boolean;
-  isHadrEnabled: boolean;
-  databaseCount: number;
-  databases: Array<{ name: string; state: string; sizeMb: number }>;
-}
+// ─── State ──────────────────────────────────────────────────────────────────
 
-interface PermissionEntry {
-  view: string;
-  purpose: string;
-  required: boolean;
-  granted: boolean;
-}
+const STEP_TARGETS = 0;
+const STEP_PREPARE = 1;
+const STEP_COLLECT = 2;
+const STEP_REVIEW = 3;
 
-interface WizardState {
+export interface WizardState {
   activeStep: number;
-  host: string;
-  port: number;
-  instanceName: string;
-  username: string;
-  password: string;
-  encrypt: boolean;
-  trustServerCertificate: boolean;
-  userSetupCompleted: boolean;
-  connectionId: string | null;
-  connectionTested: boolean;
-  environment: EnvironmentInfo | null;
-  permissions: PermissionEntry[] | null;
-  allRequiredGranted: boolean;
+  settings: SqlServerTargetSettings;
+  rows: SqlServerRow[];
   collectionToken: string | null;
   collectionCompleted: boolean;
   collectedCsv: CollectionCsv | null;
@@ -72,28 +77,10 @@ interface WizardState {
   importCompleted: boolean;
 }
 
-type WizardAction =
+export type WizardAction =
+  | RowAction<SqlServerEndpoint>
   | { type: 'SET_STEP'; step: number }
-  | {
-      type: 'SET_CONNECTION_INFO';
-      payload: Partial<
-        Pick<
-          WizardState,
-          'host' | 'port' | 'instanceName' | 'username' | 'password'
-        >
-      >;
-    }
-  | { type: 'SET_CONNECTION_ID'; connectionId: string }
-  | { type: 'SET_CONNECTION_TESTED'; success: boolean }
-  | { type: 'SET_ENCRYPT'; encrypt: boolean }
-  | { type: 'SET_TRUST_SERVER_CERTIFICATE'; trust: boolean }
-  | { type: 'SET_USER_SETUP_COMPLETED' }
-  | {
-      type: 'SET_PERMISSIONS_RESULT';
-      environment: EnvironmentInfo;
-      permissions: PermissionEntry[];
-      allRequiredGranted: boolean;
-    }
+  | { type: 'SET_SETTINGS'; change: Partial<SqlServerTargetSettings> }
   | { type: 'SET_COLLECTION_TOKEN'; collectionToken: string }
   | { type: 'SET_COLLECTION_COMPLETED' }
   | { type: 'SET_COLLECTED_CSV'; collectedCsv: CollectionCsv }
@@ -102,23 +89,12 @@ type WizardAction =
   | { type: 'SET_IMPORT_COMPLETED' }
   | { type: 'RESET' };
 
-// ─── Reducer ────────────────────────────────────────────────────────────────
+const newRow = newTargetRow<SqlServerEndpoint>;
 
-const INITIAL_STATE: WizardState = {
-  activeStep: 0,
-  host: '',
-  port: 1433,
-  instanceName: '',
-  username: 'mat_collector',
-  password: '',
-  encrypt: true,
-  trustServerCertificate: true,
-  userSetupCompleted: false,
-  connectionId: null,
-  connectionTested: false,
-  environment: null,
-  permissions: null,
-  allRequiredGranted: false,
+export const INITIAL_STATE: WizardState = {
+  activeStep: STEP_TARGETS,
+  settings: DEFAULT_SQLSERVER_SETTINGS,
+  rows: [],
   collectionToken: null,
   collectionCompleted: false,
   collectedCsv: null,
@@ -127,29 +103,39 @@ const INITIAL_STATE: WizardState = {
   importCompleted: false,
 };
 
-function wizardReducer(state: WizardState, action: WizardAction): WizardState {
+/** Settings whose change means every new row must be prepared again. */
+const SETTINGS_THAT_RESET_ROWS: ReadonlyArray<keyof SqlServerTargetSettings> = [
+  'collectorUsername',
+  'collectorPassword',
+  'userCreation',
+  'creationPerRow',
+  'encrypt',
+  'trustServerCertificate',
+];
+
+export function wizardReducer(
+  state: WizardState,
+  action: WizardAction,
+): WizardState {
+  if (isRowAction<SqlServerEndpoint>(action)) {
+    return {
+      ...state,
+      rows: reduceRows(state.rows, action, sameDatabase, (e) => !!e.host),
+    };
+  }
   switch (action.type) {
     case 'SET_STEP':
       return { ...state, activeStep: action.step };
-    case 'SET_CONNECTION_INFO':
-      return { ...state, ...action.payload };
-    case 'SET_CONNECTION_ID':
-      return { ...state, connectionId: action.connectionId };
-    case 'SET_CONNECTION_TESTED':
-      return { ...state, connectionTested: action.success };
-    case 'SET_ENCRYPT':
-      return { ...state, encrypt: action.encrypt };
-    case 'SET_TRUST_SERVER_CERTIFICATE':
-      return { ...state, trustServerCertificate: action.trust };
-    case 'SET_USER_SETUP_COMPLETED':
-      return { ...state, userSetupCompleted: true };
-    case 'SET_PERMISSIONS_RESULT':
+    case 'SET_SETTINGS': {
+      const resetsRows = SETTINGS_THAT_RESET_ROWS.some(
+        (k) => k in action.change,
+      );
       return {
         ...state,
-        environment: action.environment,
-        permissions: action.permissions,
-        allRequiredGranted: action.allRequiredGranted,
+        settings: { ...state.settings, ...action.change },
+        rows: resetsRows ? resetRows(state.rows) : state.rows,
       };
+    }
     case 'SET_COLLECTION_TOKEN':
       return { ...state, collectionToken: action.collectionToken };
     case 'SET_COLLECTION_COMPLETED':
@@ -163,11 +149,37 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
     case 'SET_IMPORT_COMPLETED':
       return { ...state, importCompleted: true };
     case 'RESET':
-      return { ...INITIAL_STATE };
+      // Collecting again keeps the shared settings, not the rows.
+      return { ...INITIAL_STATE, settings: state.settings };
     default:
       return state;
   }
 }
+
+// ─── Prepare step ────────────────────────────────────────────────────────────
+
+/** Prepares the rows not tried yet as soon as it is shown. */
+const PrepareStep: React.FC<{
+  rows: SqlServerRow[];
+  running: boolean;
+  run: (retryFailed: boolean) => Promise<void>;
+  onToggleExclude: (key: string) => void;
+  errorText?: string;
+}> = ({ rows, running, run, onToggleExclude, errorText }) => {
+  useEffect(() => {
+    void run(false);
+  }, [run]);
+  return (
+    <PrepareTable
+      rows={rows}
+      nameOf={(row) => nameOf(row.endpoint)}
+      running={running}
+      onRetry={() => void run(true)}
+      onToggleExclude={onToggleExclude}
+      errorText={errorText}
+    />
+  );
+};
 
 // ─── Wizard Content ─────────────────────────────────────────────────────────
 
@@ -175,6 +187,7 @@ interface WizardContentProps {
   token: string;
   engineUrl: string;
   migrationId: string;
+  client: ReturnType<typeof createEngineDatabaseApiClient>;
   onComplete: () => void;
   onCancel: () => void;
 }
@@ -183,6 +196,7 @@ const WizardContent: React.FC<WizardContentProps> = ({
   token,
   engineUrl,
   migrationId,
+  client,
   onComplete,
   onCancel,
 }) => {
@@ -197,34 +211,66 @@ const WizardContent: React.FC<WizardContentProps> = ({
     }),
   );
 
-  // ─── Step completion checks ───────────────────────────────────────────────
+  // ─── Preparation ──────────────────────────────────────────────────────────
+
+  const steps = useMemo(
+    () => sqlServerSteps(client, state.settings),
+    [client, state.settings],
+  );
+  const handlePatchRow = useCallback(
+    (key: string, change: RowUpdate<SqlServerEndpoint>) =>
+      dispatch({ type: 'PATCH_ROW', key, change }),
+    [],
+  );
+  const { running, run } = useTargetPreparation({
+    rows: state.rows,
+    creationOf: (row) =>
+      creationFor(
+        row,
+        state.settings.userCreation,
+        state.settings.creationPerRow,
+      ),
+    steps,
+    onUpdate: handlePatchRow,
+  });
+
+  const problems = useMemo(
+    () => targetProblems(state.rows, state.settings),
+    [state.rows, state.settings],
+  );
+  const readyIds = useMemo(() => readyConnectionIds(state.rows), [state.rows]);
+
+  // Two servers of the same name in one collection: the import would keep
+  // only the first. A clash with one already in the inventory is left to the
+  // import, which keeps the existing one and says so.
+  const identifierConflicts = useMemo(
+    () =>
+      findIdentifierConflicts({
+        rows: state.collectedCsv?.rows ?? [],
+        idColumn: SERVER_NAME_COLUMN,
+      }),
+    [state.collectedCsv],
+  );
+
+  // ─── Navigation ───────────────────────────────────────────────────────────
 
   const isStepComplete = useCallback(
     (stepIndex: number): boolean => {
       switch (stepIndex) {
-        case 0:
-          return (
-            !!state.host &&
-            !!state.username &&
-            !!state.password &&
-            state.userSetupCompleted
-          );
-        case 1:
-          return !!state.connectionId && state.connectionTested;
-        case 2:
-          return state.allRequiredGranted;
-        case 3:
+        case STEP_TARGETS:
+          return problems.length === 0;
+        case STEP_PREPARE:
+          return !running && readyIds.length > 0;
+        case STEP_COLLECT:
           return state.collectionCompleted;
-        case 4:
+        case STEP_REVIEW:
           return true;
         default:
           return false;
       }
     },
-    [state],
+    [problems, running, readyIds, state.collectionCompleted],
   );
-
-  // ─── Navigation handler ───────────────────────────────────────────────────
 
   const handleNavigate = useCallback(
     ({
@@ -233,132 +279,62 @@ const WizardContent: React.FC<WizardContentProps> = ({
       detail: { requestedStepIndex: number; reason: string };
     }) => {
       const { requestedStepIndex } = detail;
-
-      // Backward navigation is always allowed
       if (requestedStepIndex < state.activeStep) {
+        setNavigationAttempted(false);
         dispatch({ type: 'SET_STEP', step: requestedStepIndex });
         return;
       }
-
-      // Forward: validate all steps up to the target
       for (let i = state.activeStep; i < requestedStepIndex; i++) {
         if (!isStepComplete(i)) {
           setNavigationAttempted(true);
           return;
         }
       }
-
       setNavigationAttempted(false);
       dispatch({ type: 'SET_STEP', step: requestedStepIndex });
     },
     [state.activeStep, isStepComplete],
   );
 
-  // ─── Dispatch callbacks ───────────────────────────────────────────────────
+  // ─── Row callbacks ────────────────────────────────────────────────────────
 
-  const handleConnectionInfoChange = useCallback(
-    (
-      info: Partial<
-        Pick<
-          WizardState,
-          'host' | 'port' | 'instanceName' | 'username' | 'password'
-        >
-      >,
-    ) => {
-      dispatch({ type: 'SET_CONNECTION_INFO', payload: info });
-    },
-    [],
-  );
-
-  const handleConnectionCreated = useCallback((connectionId: string) => {
-    dispatch({ type: 'SET_CONNECTION_ID', connectionId });
-  }, []);
-
-  const handleConnectionTested = useCallback((success: boolean) => {
-    dispatch({ type: 'SET_CONNECTION_TESTED', success });
-  }, []);
-
-  const handleEncryptChange = useCallback((encrypt: boolean) => {
-    dispatch({ type: 'SET_ENCRYPT', encrypt });
-  }, []);
-
-  const handleTrustServerCertificateChange = useCallback((trust: boolean) => {
-    dispatch({ type: 'SET_TRUST_SERVER_CERTIFICATE', trust });
-  }, []);
-
-  const handleUserSetupCompleted = useCallback(() => {
-    dispatch({ type: 'SET_USER_SETUP_COMPLETED' });
-  }, []);
-
-  const handlePermissionsChecked = useCallback(
-    (
-      environment: EnvironmentInfo,
-      permissions: PermissionEntry[],
-      allRequiredGranted: boolean,
-    ) => {
-      dispatch({
-        type: 'SET_PERMISSIONS_RESULT',
-        environment,
-        permissions,
-        allRequiredGranted,
-      });
-    },
-    [],
-  );
-
-  const handleCollectionTokenSet = useCallback((collectionToken: string) => {
-    dispatch({ type: 'SET_COLLECTION_TOKEN', collectionToken });
-  }, []);
-
-  const handleCollectionCompleted = useCallback(() => {
-    dispatch({ type: 'SET_COLLECTION_COMPLETED' });
-  }, []);
-
-  const handleCollectAgain = useCallback(() => {
-    dispatch({ type: 'RESET' });
-  }, []);
-
-  const handleCollectedCsvLoaded = useCallback(
-    (collectedCsv: CollectionCsv) => {
-      dispatch({ type: 'SET_COLLECTED_CSV', collectedCsv });
-    },
-    [],
-  );
-
-  const handleCollectedCsvError = useCallback((collectedCsvError: string) => {
-    dispatch({ type: 'SET_COLLECTED_CSV_ERROR', collectedCsvError });
-  }, []);
-
-  const handleTargetRegionChange = useCallback((targetRegion: RegionOption) => {
-    dispatch({ type: 'SET_TARGET_REGION', targetRegion });
-  }, []);
+  const handleAddEmpty = useCallback(() => {
+    const last = state.rows[state.rows.length - 1];
+    dispatch({
+      type: 'ADD_ROWS',
+      rows: [newRow(emptyEndpoint(last?.endpoint.port ?? 1433))],
+    });
+  }, [state.rows]);
 
   // ─── Import / submit ──────────────────────────────────────────────────────
 
-  // The review step's footer button is the only import trigger, so finishing
-  // the wizard imports the collected records first and only navigates away
-  // once they are in the Discovery inventory.
   const importPending =
-    state.activeStep === 4 &&
+    state.activeStep === STEP_REVIEW &&
     !state.importCompleted &&
     !!state.collectedCsv &&
     state.collectedCsv.rows.length > 0;
 
-  // Keep the footer button busy until the collected CSV has arrived, otherwise
-  // it would read "Done" and finish without importing anything. A download
-  // failure releases it so the user is not trapped on the step.
   const awaitingCollectedCsv =
-    state.activeStep === 4 &&
+    state.activeStep === STEP_REVIEW &&
     state.collectionCompleted &&
     !state.collectedCsv &&
     !state.collectedCsvError;
+
+  const [importBlocked, setImportBlocked] = useState(false);
 
   const handleSubmit = useCallback(() => {
     if (!importPending || !state.collectedCsv) {
       onComplete();
       return;
     }
+    if (identifierConflicts.size > 0) {
+      setImportBlocked(true);
+      return;
+    }
+    setImportBlocked(false);
 
+    // Merge: the servers already in the inventory, from an earlier
+    // collection, stay there.
     uploadMutation.mutate({
       token,
       csvContent: buildImportCsv({
@@ -367,9 +343,11 @@ const WizardContent: React.FC<WizardContentProps> = ({
       }),
       fileName: `sqlserver-collection-${state.collectionToken}.csv`,
       comment: `SQL Server Data Collector auto-import (collection: ${state.collectionToken})`,
+      mode: 'merge',
     });
   }, [
     importPending,
+    identifierConflicts,
     state.collectedCsv,
     state.targetRegion,
     state.collectionToken,
@@ -407,54 +385,41 @@ const WizardContent: React.FC<WizardContentProps> = ({
       activeStepIndex={state.activeStep}
       steps={[
         {
-          title: t('sqlServerCollector.steps.userSetup'),
-          description: t('sqlServerCollector.stepDescriptions.userSetup'),
+          title: t('collector.targets.stepTitle'),
+          description: t('collector.targets.stepDescription'),
           content: (
-            <UserSetupStep
-              host={state.host}
-              port={state.port}
-              instanceName={state.instanceName}
-              username={state.username}
-              password={state.password}
-              userSetupCompleted={state.userSetupCompleted}
-              navigationAttempted={navigationAttempted}
-              onConnectionInfoChange={handleConnectionInfoChange}
-              onUserSetupCompleted={handleUserSetupCompleted}
-            />
-          ),
-        },
-        {
-          title: t('sqlServerCollector.steps.connection'),
-          description: t('sqlServerCollector.stepDescriptions.connection'),
-          content: (
-            <ConnectionStep
-              host={state.host}
-              port={state.port}
-              instanceName={state.instanceName}
-              username={state.username}
-              password={state.password}
-              encrypt={state.encrypt}
-              trustServerCertificate={state.trustServerCertificate}
-              connectionId={state.connectionId}
-              connectionTested={state.connectionTested}
-              navigationAttempted={navigationAttempted}
-              onConnectionInfoChange={handleConnectionInfoChange}
-              onConnectionCreated={handleConnectionCreated}
-              onConnectionTested={handleConnectionTested}
-              onEncryptChange={handleEncryptChange}
-              onTrustServerCertificateChange={
-                handleTrustServerCertificateChange
+            <TargetsStep
+              client={client}
+              settings={state.settings}
+              rows={state.rows}
+              problems={navigationAttempted ? problems : []}
+              onSettingsChange={(change) =>
+                dispatch({ type: 'SET_SETTINGS', change })
               }
+              onAddEmpty={handleAddEmpty}
+              onRowChange={(key, change) =>
+                dispatch({ type: 'EDIT_ROW', key, change })
+              }
+              onRemove={(key) => dispatch({ type: 'REMOVE_ROW', key })}
             />
           ),
         },
         {
-          title: t('sqlServerCollector.steps.permissionCheck'),
-          description: t('sqlServerCollector.stepDescriptions.permissionCheck'),
+          title: t('collector.prepare.stepTitle'),
+          description: t('collector.prepare.stepDescription'),
           content: (
-            <PermissionCheckStep
-              connectionId={state.connectionId}
-              onPermissionsChecked={handlePermissionsChecked}
+            <PrepareStep
+              rows={state.rows}
+              running={running}
+              run={run}
+              onToggleExclude={(key) =>
+                dispatch({ type: 'TOGGLE_EXCLUDE', key })
+              }
+              errorText={
+                navigationAttempted && !running && readyIds.length === 0
+                  ? t('collector.prepare.noneReady')
+                  : undefined
+              }
             />
           ),
         },
@@ -465,10 +430,14 @@ const WizardContent: React.FC<WizardContentProps> = ({
             <CollectionProgressStep
               engineUrl={engineUrl}
               migrationId={migrationId}
-              connectionId={state.connectionId}
+              connectionIds={readyIds}
               collectionToken={state.collectionToken}
-              onCollectionTokenSet={handleCollectionTokenSet}
-              onCollectionCompleted={handleCollectionCompleted}
+              onCollectionTokenSet={(collectionToken) =>
+                dispatch({ type: 'SET_COLLECTION_TOKEN', collectionToken })
+              }
+              onCollectionCompleted={() =>
+                dispatch({ type: 'SET_COLLECTION_COMPLETED' })
+              }
             />
           ),
         },
@@ -485,10 +454,28 @@ const WizardContent: React.FC<WizardContentProps> = ({
               importCompleted={state.importCompleted}
               importError={uploadMutation.error?.message ?? null}
               importWarnings={uploadMutation.data?.warnings ?? null}
-              onCollectedCsvLoaded={handleCollectedCsvLoaded}
-              onCollectedCsvError={handleCollectedCsvError}
-              onTargetRegionChange={handleTargetRegionChange}
-              onCollectAgain={handleCollectAgain}
+              importCounts={
+                uploadMutation.data
+                  ? {
+                      added: uploadMutation.data.addedCount,
+                      updated: uploadMutation.data.updatedCount,
+                    }
+                  : null
+              }
+              duplicateServers={[...identifierConflicts.values()].map(
+                (c) => c.other,
+              )}
+              importBlocked={importBlocked && identifierConflicts.size > 0}
+              onCollectedCsvLoaded={(collectedCsv) =>
+                dispatch({ type: 'SET_COLLECTED_CSV', collectedCsv })
+              }
+              onCollectedCsvError={(collectedCsvError) =>
+                dispatch({ type: 'SET_COLLECTED_CSV_ERROR', collectedCsvError })
+              }
+              onTargetRegionChange={(targetRegion) =>
+                dispatch({ type: 'SET_TARGET_REGION', targetRegion })
+              }
+              onCollectAgain={() => dispatch({ type: 'RESET' })}
             />
           ),
         },
@@ -522,7 +509,7 @@ const SqlServerCollectorWizard: React.FC<SqlServerCollectorWizardProps> = (
         trpcClient={trpcClient}
         queryClient={queryClient}
       >
-        <WizardContent {...props} />
+        <WizardContent {...props} client={trpcClient} />
       </EngineDatabaseApiContext.TRPCProvider>
     </QueryClientProvider>
   );

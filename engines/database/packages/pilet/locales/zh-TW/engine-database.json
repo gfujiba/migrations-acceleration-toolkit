@@ -802,10 +802,79 @@
   "collector": {
     "selectDbType": "選擇資料庫類型",
     "startButton": "啟動資料庫收集器",
-    "startButtonExisting": "從資料庫收集",
+    "startButtonExisting": "收集更多資料庫",
     "startDescription": "透過直接連線至您的資料庫，自動收集資料庫中繼資料。",
     "dbTypes": {
       "oracle": "Oracle 資料庫"
+    },
+    "targets": {
+      "stepTitle": "資料庫",
+      "stepDescription": "輸入要收集的所有資料庫及其共用的設定。",
+      "settingsHeader": "共用設定",
+      "settingsDescription": "用於上方所有資料庫，除非某列另有指定。",
+      "methodAutomatic": "自動",
+      "methodAutomaticDescription": "MAT 使用下方的 DBA 認證在每個資料庫上建立收集器使用者。使用者已存在時，MAT 直接使用該使用者。",
+      "methodManual": "手動",
+      "methodManualDescription": "由 DBA 建立收集器使用者。若尚未建立，請選擇「產生指令碼」，請 DBA 在每個資料庫上執行該 SQL 後再繼續。若已經存在，直接繼續即可。",
+      "creationPerRow": "為每個資料庫選擇建立方式",
+      "creationColumn": "建立方式",
+      "dbaPerRow": "為每個資料庫輸入 DBA 認證",
+      "adminPerRow": "為每台伺服器輸入管理員認證",
+      "serviceColumn": "服務名稱 / SID",
+      "header": "要收集的資料庫",
+      "description": "此處列出的所有資料庫會一起準備並收集。",
+      "nameColumn": "資料庫",
+      "addRow": "新增資料庫",
+      "remove": "移除",
+      "empty": "尚未列出資料庫。請選擇「新增資料庫」。"
+    },
+    "collection": {
+      "connectionsHeader": "資料庫",
+      "statusColumn": "狀態",
+      "targetColumn": "收集中",
+      "status": {
+        "pending": "等待中",
+        "running": "收集中",
+        "completed": "已收集",
+        "failed": "失敗"
+      },
+      "partialHeader": "部分資料庫未能收集",
+      "partialMessage": "{{failed}} 收集失敗。您可以匯入已收集的資料庫，其餘的可稍後再次執行收集器新增。"
+    },
+    "review": {
+      "importCounts": "已向清單新增 {{added}} 個資料庫，更新 {{updated}} 個。清單中原有的資料庫均已保留。",
+      "sourceHostColumn": "來源主機",
+      "conflictDuplicate": "與本次收集中的 {{other}} 同名",
+      "conflictExisting": "與清單中已有的另一個資料庫 {{other}} 同名",
+      "useSuggestion": "使用 {{suggestion}}",
+      "conflictsHeader": "{{count}} 個資料庫需要使用不同的資料庫識別碼",
+      "conflictsMessage": "兩個資料庫不能使用相同的資料庫識別碼：MAT 會用它為每個資料庫的 AWS 資源命名。請在匯入前重新命名醒目提示的列。",
+      "duplicateServersHeader": "同一伺服器被收集了多次",
+      "duplicateServersMessage": "{{servers}} 來自多個連線。請從清單中移除重複的連線後重新收集：清單中每台伺服器只保留一列。"
+    },
+    "prepare": {
+      "stepTitle": "準備",
+      "stepDescription": "在所有資料庫上同時建立收集器使用者，然後連線並檢查權限。",
+      "header": "各資料庫的準備情況",
+      "statusColumn": "狀態",
+      "errorColumn": "原因",
+      "status": {
+        "idle": "等待中",
+        "provisioning": "正在建立使用者",
+        "saving": "正在儲存連線",
+        "testing": "正在連線",
+        "checking": "正在檢查權限",
+        "ready": "就緒",
+        "failed": "失敗",
+        "excluded": "已排除"
+      },
+      "retry": "重試失敗項目",
+      "exclude": "排除",
+      "include": "包含",
+      "someFailed": "部分資料庫未能準備",
+      "someFailedMessage": "{{ready}} 個就緒，{{failed}} 個失敗。可返回上一步修正失敗的列，在原因解決後重試，或將其排除。「下一步」會收集已就緒的資料庫。",
+      "allReady": "所有資料庫均可收集。",
+      "noneReady": "沒有已就緒的資料庫。請先修正失敗的列或重試。"
     }
   },
   "oracleCollector": {
@@ -820,16 +889,10 @@
       "optional": "選填"
     },
     "steps": {
-      "userSetup": "建立使用者",
-      "connection": "連線與測試",
-      "permissionCheck": "檢查權限",
       "collection": "收集資料",
       "reviewImport": "審查與匯入"
     },
     "stepDescriptions": {
-      "userSetup": "建立收集器用於讀取中繼資料的專用 Oracle 使用者。僅讀取系統檢視表，絕不讀取應用程式資料。",
-      "connection": "確認收集器能否使用上一個步驟建立的使用者連線至來源 Oracle 資料庫。",
-      "permissionCheck": "確認收集器使用者可以讀取中繼資料收集所需的所有系統檢視表。",
       "collection": "對來源資料庫執行唯讀中繼資料收集。這可能需要幾分鐘。",
       "reviewImport": "檢查收集到的實例並將其匯入移轉清單。"
     },
@@ -839,100 +902,29 @@
     "startDescription": "透過直接連線至您的 Oracle 資料庫，自動收集資料庫中繼資料。",
     "userSetup": {
       "infoAlert": "為 Oracle 資料收集器建立專用資料庫使用者。此使用者需要對系統檢視表具有唯讀存取權限以進行中繼資料收集。",
-      "connectionDetailsHeader": "Oracle 資料庫連線",
-      "connectionDetailsDescription": "輸入將建立收集器使用者的來源 Oracle 資料庫的連線詳細資訊。",
       "hostLabel": "主機",
-      "hostDescription": "Oracle 資料庫伺服器的主機名稱或 IP 位址。",
       "portLabel": "連接埠",
-      "portDescription": "Oracle 監聽器連接埠（預設：1521）。",
       "connectMethodLabel": "連線方式",
       "serviceName": "服務名稱",
       "sid": "SID",
-      "serviceNameLabel": "服務名稱",
-      "serviceNameDescription": "用於連線至資料庫的 Oracle 服務名稱。",
-      "sidLabel": "SID",
-      "sidDescription": "資料庫執行個體的 Oracle 系統識別碼 (SID)。",
-      "creationMethodHeader": "收集器使用者設定",
-      "creationMethodDescription": "將建立一個具有唯讀權限的專用 Oracle 使用者，用於中繼資料收集。請選擇建立此使用者的方式。",
       "creationMethodLabel": "建立方式",
-      "creationMethodFieldDescription": "選擇建立收集器使用者的方式。",
-      "methodScript": "顯示 SQL 指令碼（手動）",
-      "methodScriptDescription": "產生一個 SQL 指令碼。將其複製並以 DBA 身分在 SQL*Plus 或 SQL Developer 中手動執行。",
-      "methodAutomatic": "自動執行",
-      "methodAutomaticDescription": "在下方提供現有 DBA 認證，工具將自動連線並建立使用者。",
       "collectorUsernameLabel": "收集器使用者名稱",
       "collectorUsernameDescription": "將為資料收集建立的新 Oracle 使用者。此使用者將具有對系統檢視表的唯讀存取權限。",
       "collectorPasswordLabel": "收集器密碼",
       "collectorPasswordDescription": "新收集器使用者的密碼。必須符合 Oracle 密碼原則要求。",
       "generateScript": "產生指令碼",
-      "copyScript": "複製指令碼",
-      "scriptCopied": "已複製！",
-      "dbaCredentialsHeader": "DBA 認證",
-      "dbaCredentialsDescription": "需要具有 DBA 權限的現有 Oracle 使用者（如 SYS、SYSTEM）來建立收集器使用者。",
       "dbaUsernameLabel": "DBA 使用者名稱",
       "dbaUsernameDescription": "具有 CREATE USER 和 GRANT 權限的現有 Oracle 使用者（如 SYSTEM）。",
       "dbaPasswordLabel": "DBA 密碼",
-      "dbaPasswordDescription": "上述 DBA 使用者的密碼。",
       "userScopeLabel": "使用者範圍",
-      "userScopeDescription": "選擇建立本機 PDB 使用者還是可存取所有 PDB 的 CDB 共用使用者。",
       "scopePdb": "PDB 本機使用者",
-      "scopePdbDescription": "在單一 PDB 中建立使用者。服務名稱必須指向目標 PDB。",
-      "scopeCdb": "CDB 共用使用者（C## 前置詞）",
-      "scopeCdbDescription": "在 CDB 根目錄中建立共用使用者，可存取所有 PDB。適用於多 PDB 環境。",
-      "cdbUsernamePreview": "使用者將建立為：{{username}}",
-      "cdbWarningPdb": "上方的服務名稱必須指向 PDB（如 FREEPDB1），而非 CDB 根目錄（如 FREE）。如需在 CDB 根目錄中建立使用者，請切換至 CDB 共用使用者模式。",
-      "cdbInfoCdb": "服務名稱必須指向 CDB 根目錄（如 FREE），而非 PDB。共用使用者將可從所有 PDB 存取。",
-      "executeProvision": "建立使用者",
-      "provisionSuccess": "使用者 {{username}} 建立成功。",
-      "provisionFailed": "使用者建立失敗",
-      "setupCompleteSuccess": "使用者設定完成。選擇「下一步」繼續。",
-      "setupIncompleteError": "請在繼續之前完成使用者設定。請先產生指令碼或建立使用者。",
-      "setupIncompleteHint": "請產生 SQL 指令碼或自動建立使用者後，再進行下一步。",
-      "validationRequired": "此欄位為必填項目。",
-      "validationHostRequired": "主機為必填項目",
-      "validationServiceRequired": "服務名稱 / SID 為必填項目",
-      "validationPasswordRequired": "收集器密碼為必填項目",
-      "validationDbaUsernameRequired": "DBA 使用者名稱為必填項目",
-      "validationDbaPasswordRequired": "DBA 密碼為必填項目"
+      "scopeCdb": "CDB 共用使用者（C## 前置詞）"
     },
     "connection": {
-      "detailsHeader": "連線詳細資訊",
-      "configHeader": "設定",
       "oracleVersionLabel": "Oracle 版本",
       "version12c": "Oracle 12c 或更新版本",
       "version11g": "Oracle 11g",
-      "usernameLabel": "使用者名稱",
-      "passwordLabel": "密碼",
-      "skipPdbDiscovery": "略過 PDB 探索（適用於非 CDB 環境）",
-      "testConnection": "測試連線",
-      "testSuccess": "連線成功。您可以繼續下一步。",
-      "testFailed": "連線測試失敗",
-      "testFailedGeneric": "無法連線至 Oracle 資料庫。請檢查您的連線詳細資訊和認證。",
-      "setupCompleteSuccess": "連線測試通過。選擇「下一步」繼續。",
-      "setupIncompleteError": "在繼續之前測試連線。先選擇「測試連線」。",
-      "setupIncompleteHint": "請測試連線以驗證您的設定後，再進行下一步。"
-    },
-    "permissionCheck": {
-      "noConnection": "未設定連線。返回並設定連線。",
-      "checking": "正在檢查權限...",
-      "errorHeader": "權限檢查失敗",
-      "environmentHeader": "環境資訊",
-      "version": "Oracle 版本",
-      "instanceName": "執行個體名稱",
-      "hostName": "主機名稱",
-      "databaseName": "資料庫名稱",
-      "cdb": "容器資料庫 (CDB)",
-      "rac": "Real Application Clusters (RAC)",
-      "awr": "自動工作負載儲存庫 (AWR)",
-      "pdbs": "可插拔資料庫",
-      "permissionsHeader": "權限",
-      "viewColumn": "檢視表 / 資料表",
-      "requiredColumn": "必要",
-      "statusColumn": "狀態",
-      "allGranted": "所有權限均已授予。您可以繼續資料收集。",
-      "optionalMissing": "{{count}} 個選用權限未授予。收集將繼續但資料有限。",
-      "requiredMissing": "缺少必要權限",
-      "requiredMissingMessage": "{{count}} 個必要權限未授予。請授予所需權限後重試。"
+      "skipPdbDiscovery": "略過 PDB 探索（適用於非 CDB 環境）"
     },
     "collection": {
       "progressLabel": "資料收集進度",
@@ -960,7 +952,7 @@
       "selectRegion": "選擇區域",
       "totalRecords": "總記錄數",
       "targetRegion": "目標區域",
-      "importInfo": "匯入操作將把收集的資料作為新的 CSV 修訂版本上傳至探索清單。匯入後您可以檢視和編輯資料。",
+      "importInfo": "匯入操作會將收集的資料庫新增至探索清單，並更新清單中已有的資料庫。清單中的其他資料庫會保留。匯入後您可以檢視和編輯資料。",
       "importButton": "匯入至探索清單",
       "importSuccess": "匯入成功",
       "importSuccessMessage": "收集的資料已成功匯入至探索清單。",
@@ -1714,6 +1706,11 @@
       "performance": {
         "title": "效能指標"
       }
+    }
+  },
+  "sqlServerCollector": {
+    "review": {
+      "importInfo": "匯入操作會將收集的資料庫新增至探索清單，並更新清單中已有的資料庫。清單中的其他資料庫會保留。匯入後您可以檢視和編輯資料。"
     }
   }
 }

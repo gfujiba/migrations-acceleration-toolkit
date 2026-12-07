@@ -802,10 +802,79 @@
   "collector": {
     "selectDbType": "Datenbanktyp wählen",
     "startButton": "DB Collector starten",
-    "startButtonExisting": "Von DB sammeln",
+    "startButtonExisting": "Weitere Datenbanken erfassen",
     "startDescription": "Datenbankmetadaten automatisch durch direkte Verbindung zur Datenbank erfassen.",
     "dbTypes": {
       "oracle": "Oracle Database"
+    },
+    "targets": {
+      "stepTitle": "Datenbanken",
+      "stepDescription": "Geben Sie alle zu erfassenden Datenbanken und ihre gemeinsamen Einstellungen ein.",
+      "settingsHeader": "Gemeinsame Einstellungen",
+      "settingsDescription": "Gilt für alle Datenbanken oben, sofern eine Zeile nichts anderes angibt.",
+      "methodAutomatic": "Automatisch",
+      "methodAutomaticDescription": "MAT erstellt den Collector-Benutzer auf jeder Datenbank mit den DBA-Anmeldedaten unten. Wo der Benutzer bereits existiert, verwendet MAT ihn unverändert.",
+      "methodManual": "Manuell",
+      "methodManualDescription": "Ein DBA erstellt den Collector-Benutzer. Falls er noch nicht erstellt ist, wählen Sie „Skript generieren“, lassen Sie einen DBA das SQL auf jeder Datenbank ausführen und fahren Sie dann fort. Falls er bereits existiert, fahren Sie einfach fort.",
+      "creationPerRow": "Erstellungsmethode für jede Datenbank wählen",
+      "creationColumn": "Erstellungsmethode",
+      "dbaPerRow": "DBA-Anmeldedaten für jede Datenbank eingeben",
+      "adminPerRow": "Administrator-Anmeldedaten für jeden Server eingeben",
+      "serviceColumn": "Dienstname / SID",
+      "header": "Zu erfassende Datenbanken",
+      "description": "Alle hier aufgeführten Datenbanken werden gemeinsam vorbereitet und erfasst.",
+      "nameColumn": "Datenbank",
+      "addRow": "Datenbank hinzufügen",
+      "remove": "Entfernen",
+      "empty": "Noch keine Datenbank aufgeführt. Wählen Sie „Datenbank hinzufügen“."
+    },
+    "collection": {
+      "connectionsHeader": "Datenbanken",
+      "statusColumn": "Status",
+      "targetColumn": "Wird erfasst",
+      "status": {
+        "pending": "Wartet",
+        "running": "Wird erfasst",
+        "completed": "Erfasst",
+        "failed": "Fehlgeschlagen"
+      },
+      "partialHeader": "Einige Datenbanken konnten nicht erfasst werden",
+      "partialMessage": "Die Erfassung ist für {{failed}} fehlgeschlagen. Sie können die erfassten Datenbanken importieren und die übrigen später hinzufügen, indem Sie den Collector erneut ausführen."
+    },
+    "review": {
+      "importCounts": "{{added}} Datenbanken wurden dem Inventar hinzugefügt und {{updated}} aktualisiert. Die bereits vorhandenen Datenbanken wurden beibehalten.",
+      "sourceHostColumn": "Quellhost",
+      "conflictDuplicate": "Gleicher Name wie {{other}} in dieser Erfassung",
+      "conflictExisting": "Gleicher Name wie {{other}}, eine andere Datenbank, die bereits im Inventar ist",
+      "useSuggestion": "{{suggestion}} verwenden",
+      "conflictsHeader": "{{count}} Datenbanken benötigen einen anderen Datenbankbezeichner",
+      "conflictsMessage": "Zwei Datenbanken können keinen Datenbankbezeichner teilen: MAT benennt die AWS-Ressourcen jeder Datenbank danach. Benennen Sie die hervorgehobenen Zeilen vor dem Import um.",
+      "duplicateServersHeader": "Derselbe Server wurde mehr als einmal erfasst",
+      "duplicateServersMessage": "{{servers}} stammt aus mehr als einer Verbindung. Entfernen Sie die doppelte Verbindung aus der Liste und erfassen Sie erneut: Das Inventar enthält eine Zeile pro Server."
+    },
+    "prepare": {
+      "stepTitle": "Einrichtung",
+      "stepDescription": "Collector-Benutzer erstellen, dann verbinden und Berechtigungen prüfen, auf allen Datenbanken gleichzeitig.",
+      "header": "Einrichtung jeder Datenbank",
+      "statusColumn": "Status",
+      "errorColumn": "Grund",
+      "status": {
+        "idle": "Wartet",
+        "provisioning": "Benutzer wird erstellt",
+        "saving": "Verbindung wird gespeichert",
+        "testing": "Verbindung wird hergestellt",
+        "checking": "Berechtigungen werden geprüft",
+        "ready": "Bereit",
+        "failed": "Fehlgeschlagen",
+        "excluded": "Ausgelassen"
+      },
+      "retry": "Fehlgeschlagene wiederholen",
+      "exclude": "Auslassen",
+      "include": "Einbeziehen",
+      "someFailed": "Einige Datenbanken konnten nicht eingerichtet werden",
+      "someFailedMessage": "{{ready}} bereit, {{failed}} fehlgeschlagen. Gehen Sie zurück, um eine fehlgeschlagene Zeile zu korrigieren, wiederholen Sie sie, sobald die Ursache behoben ist, oder lassen Sie sie aus. „Weiter“ erfasst die bereiten Datenbanken.",
+      "allReady": "Alle Datenbanken sind bereit zur Erfassung.",
+      "noneReady": "Keine Datenbank ist bereit. Korrigieren Sie zuerst die fehlgeschlagenen Zeilen oder wiederholen Sie sie."
     }
   },
   "oracleCollector": {
@@ -820,16 +889,10 @@
       "optional": "optional"
     },
     "steps": {
-      "userSetup": "Benutzer anlegen",
-      "connection": "Verbinden und Testen",
-      "permissionCheck": "Berechtigungen prüfen",
       "collection": "Daten erfassen",
       "reviewImport": "Überprüfen und Importieren"
     },
     "stepDescriptions": {
-      "userSetup": "Erstellen Sie einen dedizierten Oracle-Benutzer, mit dem der Collector Metadaten liest. Es werden nur Systemansichten gelesen, niemals Anwendungsdaten.",
-      "connection": "Prüfen Sie, ob der Collector die Quell-Oracle-Datenbank mit dem im vorherigen Schritt erstellten Benutzer erreichen kann.",
-      "permissionCheck": "Bestätigen Sie, dass der Collector-Benutzer alle für die Metadatenerfassung erforderlichen Systemansichten lesen kann.",
       "collection": "Führen Sie die schreibgeschützte Metadatenerfassung für die Quelldatenbank aus. Dies kann einige Minuten dauern.",
       "reviewImport": "Überprüfen Sie die erfassten Instanzen und importieren Sie sie in das Migrationsinventar."
     },
@@ -839,100 +902,29 @@
     "startDescription": "Datenbankmetadaten automatisch durch direkte Verbindung zur Oracle-Datenbank erfassen.",
     "userSetup": {
       "infoAlert": "Erstellen Sie einen dedizierten Datenbankbenutzer für den Oracle Data Collector. Dieser Benutzer benötigt Lesezugriff auf Systemansichten zur Metadatenerfassung.",
-      "connectionDetailsHeader": "Oracle-Datenbankverbindung",
-      "connectionDetailsDescription": "Geben Sie die Verbindungsdetails der Oracle-Quelldatenbank ein, auf der der Collector-Benutzer erstellt wird.",
       "hostLabel": "Host",
-      "hostDescription": "Hostname oder IP-Adresse des Oracle-Datenbankservers.",
       "portLabel": "Port",
-      "portDescription": "Oracle-Listener-Port (Standard: 1521).",
       "connectMethodLabel": "Verbindungsmethode",
       "serviceName": "Service Name",
       "sid": "SID",
-      "serviceNameLabel": "Service Name",
-      "serviceNameDescription": "Der Oracle Service Name für die Datenbankverbindung.",
-      "sidLabel": "SID",
-      "sidDescription": "Der Oracle System Identifier (SID) der Datenbankinstanz.",
-      "creationMethodHeader": "Collector-Benutzer einrichten",
-      "creationMethodDescription": "Ein dedizierter Oracle-Benutzer wird mit Nur-Lese-Berechtigungen zur Metadatenerfassung erstellt. Wählen Sie, wie dieser Benutzer erstellt werden soll.",
       "creationMethodLabel": "Erstellungsmethode",
-      "creationMethodFieldDescription": "Wählen Sie, wie der Collector-Benutzer erstellt werden soll.",
-      "methodScript": "SQL-Skript anzeigen (manuell)",
-      "methodScriptDescription": "Ein SQL-Skript generieren. Kopieren Sie es und führen Sie es manuell in SQL*Plus oder SQL Developer als DBA aus.",
-      "methodAutomatic": "Automatische Ausführung",
-      "methodAutomaticDescription": "Geben Sie vorhandene DBA-Anmeldedaten unten an. Das Tool stellt die Verbindung her und erstellt den Benutzer automatisch.",
       "collectorUsernameLabel": "Collector-Benutzername",
       "collectorUsernameDescription": "Der neue Oracle-Benutzer, der für die Datenerfassung erstellt wird. Dieser Benutzer hat Nur-Lese-Zugriff auf Systemansichten.",
       "collectorPasswordLabel": "Collector-Passwort",
       "collectorPasswordDescription": "Passwort für den neuen Collector-Benutzer. Muss die Oracle-Passwortrichtlinienanforderungen erfüllen.",
       "generateScript": "Skript generieren",
-      "copyScript": "Skript kopieren",
-      "scriptCopied": "Kopiert!",
-      "dbaCredentialsHeader": "DBA-Anmeldedaten",
-      "dbaCredentialsDescription": "Ein vorhandener Oracle-Benutzer mit DBA-Berechtigungen (z. B. SYS, SYSTEM) ist erforderlich, um den Collector-Benutzer zu erstellen.",
       "dbaUsernameLabel": "DBA-Benutzername",
       "dbaUsernameDescription": "Ein vorhandener Oracle-Benutzer mit CREATE USER- und GRANT-Berechtigungen (z. B. SYSTEM).",
       "dbaPasswordLabel": "DBA-Passwort",
-      "dbaPasswordDescription": "Passwort für den oben angegebenen DBA-Benutzer.",
       "userScopeLabel": "Benutzerbereich",
-      "userScopeDescription": "Wählen Sie, ob ein lokaler PDB-Benutzer oder ein gemeinsamer CDB-Benutzer erstellt werden soll, der auf alle PDBs zugreifen kann.",
       "scopePdb": "Lokaler PDB-Benutzer",
-      "scopePdbDescription": "Erstellt einen Benutzer in einer einzelnen PDB. Der Service Name muss auf die Ziel-PDB zeigen.",
-      "scopeCdb": "Gemeinsamer CDB-Benutzer (C##-Präfix)",
-      "scopeCdbDescription": "Erstellt einen gemeinsamen Benutzer im CDB-Root mit Zugriff auf alle PDBs. Nützlich für Multi-PDB-Umgebungen.",
-      "cdbUsernamePreview": "Der Benutzer wird erstellt als: {{username}}",
-      "cdbWarningPdb": "Der obige Service Name muss auf eine PDB zeigen (z. B. FREEPDB1), nicht auf den CDB-Root (z. B. FREE). Wenn Sie einen Benutzer im CDB-Root erstellen möchten, wechseln Sie in den CDB-Common-User-Modus.",
-      "cdbInfoCdb": "Der Service Name muss auf den CDB-Root zeigen (z. B. FREE), nicht auf eine PDB. Der gemeinsame Benutzer ist von allen PDBs aus zugänglich.",
-      "executeProvision": "Benutzer erstellen",
-      "provisionSuccess": "Benutzer {{username}} erfolgreich erstellt.",
-      "provisionFailed": "Benutzererstellung fehlgeschlagen",
-      "setupCompleteSuccess": "Benutzereinrichtung abgeschlossen. Wählen Sie Weiter, um fortzufahren.",
-      "setupIncompleteError": "Schließen Sie die Benutzereinrichtung ab, bevor Sie fortfahren. Generieren Sie zuerst ein Skript oder erstellen Sie den Benutzer.",
-      "setupIncompleteHint": "Generieren Sie ein SQL-Skript oder erstellen Sie den Benutzer automatisch, um mit dem nächsten Schritt fortzufahren.",
-      "validationRequired": "Dieses Feld ist erforderlich.",
-      "validationHostRequired": "Host ist erforderlich",
-      "validationServiceRequired": "Service Name / SID ist erforderlich",
-      "validationPasswordRequired": "Collector-Passwort ist erforderlich",
-      "validationDbaUsernameRequired": "DBA-Benutzername ist erforderlich",
-      "validationDbaPasswordRequired": "DBA-Passwort ist erforderlich"
+      "scopeCdb": "Gemeinsamer CDB-Benutzer (C##-Präfix)"
     },
     "connection": {
-      "detailsHeader": "Verbindungsdetails",
-      "configHeader": "Konfiguration",
       "oracleVersionLabel": "Oracle-Version",
       "version12c": "Oracle 12c oder neuer",
       "version11g": "Oracle 11g",
-      "usernameLabel": "Benutzername",
-      "passwordLabel": "Passwort",
-      "skipPdbDiscovery": "PDB-Erkennung überspringen (für Nicht-CDB-Umgebungen)",
-      "testConnection": "Verbindung testen",
-      "testSuccess": "Verbindung erfolgreich. Sie können mit dem nächsten Schritt fortfahren.",
-      "testFailed": "Verbindungstest fehlgeschlagen",
-      "testFailedGeneric": "Verbindung zur Oracle-Datenbank nicht möglich. Überprüfen Sie Ihre Verbindungsdetails und Anmeldedaten.",
-      "setupCompleteSuccess": "Verbindungstest bestanden. Wählen Sie Weiter, um fortzufahren.",
-      "setupIncompleteError": "Testen Sie die Verbindung, bevor Sie fortfahren. Wählen Sie zuerst \"Verbindung testen\".",
-      "setupIncompleteHint": "Testen Sie die Verbindung, um Ihre Einstellungen zu überprüfen, bevor Sie mit dem nächsten Schritt fortfahren."
-    },
-    "permissionCheck": {
-      "noConnection": "Keine Verbindung konfiguriert. Gehen Sie zurück und konfigurieren Sie eine Verbindung.",
-      "checking": "Berechtigungen werden geprüft...",
-      "errorHeader": "Berechtigungsprüfung fehlgeschlagen",
-      "environmentHeader": "Umgebungsinformationen",
-      "version": "Oracle-Version",
-      "instanceName": "Instanzname",
-      "hostName": "Hostname",
-      "databaseName": "Datenbankname",
-      "cdb": "Container-Datenbank (CDB)",
-      "rac": "Real Application Clusters (RAC)",
-      "awr": "Automatic Workload Repository (AWR)",
-      "pdbs": "Pluggable Databases",
-      "permissionsHeader": "Berechtigungen",
-      "viewColumn": "View / Tabelle",
-      "requiredColumn": "Erforderlich",
-      "statusColumn": "Status",
-      "allGranted": "Alle Berechtigungen sind erteilt. Sie können mit der Datenerfassung fortfahren.",
-      "optionalMissing": "{{count}} optionale Berechtigungen sind nicht erteilt. Die Erfassung wird mit eingeschränkten Daten fortgesetzt.",
-      "requiredMissing": "Erforderliche Berechtigungen fehlen",
-      "requiredMissingMessage": "{{count}} erforderliche Berechtigungen sind nicht erteilt. Erteilen Sie die erforderlichen Berechtigungen und versuchen Sie es erneut."
+      "skipPdbDiscovery": "PDB-Erkennung überspringen (für Nicht-CDB-Umgebungen)"
     },
     "collection": {
       "progressLabel": "Fortschritt der Datenerfassung",
@@ -960,7 +952,7 @@
       "selectRegion": "Region wählen",
       "totalRecords": "Datensätze gesamt",
       "targetRegion": "Zielregion",
-      "importInfo": "Beim Importieren werden die erfassten Daten als neue CSV-Revision in das Erkennungsinventar hochgeladen. Sie können die Daten nach dem Import überprüfen und bearbeiten.",
+      "importInfo": "Beim Importieren werden die erfassten Datenbanken dem Erkennungsinventar hinzugefügt und bereits vorhandene aktualisiert. Andere Datenbanken im Inventar bleiben erhalten. Sie können die Daten nach dem Import überprüfen und bearbeiten.",
       "importButton": "In Erkennung importieren",
       "importSuccess": "Import erfolgreich",
       "importSuccessMessage": "Die erfassten Daten wurden in das Erkennungsinventar importiert.",
@@ -1714,6 +1706,11 @@
       "performance": {
         "title": "Leistungsmetriken"
       }
+    }
+  },
+  "sqlServerCollector": {
+    "review": {
+      "importInfo": "Beim Importieren werden die erfassten Datenbanken dem Erkennungsinventar hinzugefügt und bereits vorhandene aktualisiert. Andere Datenbanken im Inventar bleiben erhalten. Sie können die Daten nach dem Import überprüfen und bearbeiten."
     }
   }
 }

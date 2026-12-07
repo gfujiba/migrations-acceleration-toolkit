@@ -105,6 +105,131 @@ export function serializeCsv(headers: string[], rows: CsvRow[]): string {
   return [headerLine, ...dataLines].join('\n');
 }
 
+// ─── Rows of several connections ──────────────────────────────────────────────
+
+/**
+ * The column the engine adds to say which connection a row was collected
+ * from. It keeps the review step's edits apart for two instances' databases
+ * of the same name, and is left out of the import.
+ */
+export const COLLECTOR_CONNECTION_ID_COLUMN = 'collectorConnectionId';
+
+/** The column an Oracle collection names each database by. */
+export const ORACLE_ID_COLUMN = 'dbIdentifier';
+
+/**
+ * The key the review step files a row's edits under: its identifier, prefixed
+ * with the connection it came from when the collection says so.
+ */
+export function rowKeyOf(row: CsvRow, idColumn = ORACLE_ID_COLUMN): string {
+  const connectionId = row[COLLECTOR_CONNECTION_ID_COLUMN];
+  return connectionId ? `${connectionId}:${row[idColumn]}` : row[idColumn];
+}
+
+/**
+ * The AWS resource name an identifier gives, which is what two databases must
+ * not share. Mirrors the engine's `dbIdentifierKey`: lower case, with every
+ * run of characters other than a letter, digit or hyphen turned into one
+ * hyphen.
+ */
+export function identifierKey(dbIdentifier: string): string {
+  const key = dbIdentifier
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  return key || dbIdentifier;
+}
+
+/** A database already in the inventory, as far as a name clash is concerned. */
+export interface ExistingDatabase {
+  dbIdentifier: string;
+  sourceHost?: string;
+  cdbName?: string;
+}
+
+/** Why a row cannot be imported under its identifier. */
+export type IdentifierConflict =
+  /** Another row of this collection has the same resource name. */
+  | { kind: 'duplicate'; other: string }
+  /** A different database already in the inventory has it. */
+  | { kind: 'existing'; other: string };
+
+function differs(a: string | undefined, b: string | undefined): boolean {
+  if (!a?.trim() || !b?.trim()) return false;
+  return a.trim().toLowerCase() !== b.trim().toLowerCase();
+}
+
+/**
+ * The rows, by `rowKeyOf`, whose identifier (after `dbIdentifierEdits`) the
+ * import would refuse: one another row of the collection also gives, or one a
+ * different database already in the inventory has. The same database on the
+ * same host and CDB is not a clash; the import updates it.
+ */
+export function findIdentifierConflicts({
+  rows,
+  dbIdentifierEdits = {},
+  existing = [],
+  idColumn = ORACLE_ID_COLUMN,
+}: {
+  rows: CsvRow[];
+  dbIdentifierEdits?: Record<string, string>;
+  existing?: ExistingDatabase[];
+  idColumn?: string;
+}): Map<string, IdentifierConflict> {
+  const conflicts = new Map<string, IdentifierConflict>();
+  const identifierOf = (row: CsvRow) =>
+    dbIdentifierEdits[rowKeyOf(row, idColumn)] ?? row[idColumn] ?? '';
+
+  const byKey = new Map<string, CsvRow[]>();
+  for (const row of rows) {
+    const key = identifierKey(identifierOf(row));
+    byKey.set(key, [...(byKey.get(key) ?? []), row]);
+  }
+  for (const group of byKey.values()) {
+    if (group.length < 2) continue;
+    for (const row of group) {
+      const other = group.find((r) => r !== row)!;
+      conflicts.set(rowKeyOf(row, idColumn), {
+        kind: 'duplicate',
+        other: identifierOf(other),
+      });
+    }
+  }
+
+  const existingByKey = new Map(
+    existing.map((db) => [identifierKey(db.dbIdentifier), db]),
+  );
+  for (const row of rows) {
+    const rowKey = rowKeyOf(row, idColumn);
+    if (conflicts.has(rowKey)) continue;
+    const identifier = identifierOf(row);
+    const db = existingByKey.get(identifierKey(identifier));
+    if (!db) continue;
+    if (
+      db.dbIdentifier !== identifier ||
+      differs(db.sourceHost, row.sourceHost) ||
+      differs(db.cdbName, row.cdbName)
+    ) {
+      conflicts.set(rowKey, { kind: 'existing', other: db.dbIdentifier });
+    }
+  }
+  return conflicts;
+}
+
+/**
+ * A rename to offer for a row whose identifier clashes: `<CDB>_<PDB>` for a
+ * pluggable database, `<host>_<name>` otherwise, using the first label of the
+ * host name.
+ */
+export function suggestIdentifier(row: CsvRow): string {
+  const name = row[ORACLE_ID_COLUMN] ?? '';
+  const cdb = row.cdbName?.trim();
+  if (cdb && cdb.toLowerCase() !== name.toLowerCase()) return `${cdb}_${name}`;
+  const host = (row.sourceHost || row.clusterName || '').split('.')[0].trim();
+  return host ? `${host}_${name}` : name;
+}
+
 // ─── Import payload ───────────────────────────────────────────────────────────
 
 export interface BuildImportCsvOptions {
@@ -113,34 +238,46 @@ export interface BuildImportCsvOptions {
   /** Region chosen in the review step, written to every row. */
   targetRegion: string;
   /**
-   * Cluster-name overrides keyed by `dbIdentifier`. Omit for collectors whose
+   * Cluster-name overrides keyed by `rowKeyOf`. Omit for collectors whose
    * review step does not expose cluster-name editing.
    */
   clusterNameEdits?: Record<string, string>;
+  /** Database Identifier renames keyed by `rowKeyOf`. */
+  dbIdentifierEdits?: Record<string, string>;
 }
 
 /**
  * Applies the review step's edits to the collected CSV and serializes it for
  * upload. `targetAWSRegion` is added by the UI, so its header is appended when
- * the collection itself did not produce one.
+ * the collection itself did not produce one. The connection column is the
+ * engine's bookkeeping, not a property of the database, so it is left out.
  */
 export function buildImportCsv({
   csv,
   targetRegion,
   clusterNameEdits,
+  dbIdentifierEdits,
 }: BuildImportCsvOptions): string {
   const rows = csv.rows.map((row) => {
+    const key = rowKeyOf(row);
     const edits: CsvRow = { targetAWSRegion: targetRegion };
-    const editedName = clusterNameEdits?.[row.dbIdentifier];
+    const editedName = clusterNameEdits?.[key];
     if (editedName !== undefined) {
       edits.clusterName = editedName;
+    }
+    const editedIdentifier = dbIdentifierEdits?.[key];
+    if (editedIdentifier !== undefined) {
+      edits[ORACLE_ID_COLUMN] = editedIdentifier;
     }
     return { ...row, ...edits };
   });
 
-  const headers = csv.headers.includes('targetAWSRegion')
-    ? csv.headers
-    : [...csv.headers, 'targetAWSRegion'];
+  const collected = csv.headers.filter(
+    (h) => h !== COLLECTOR_CONNECTION_ID_COLUMN,
+  );
+  const headers = collected.includes('targetAWSRegion')
+    ? collected
+    : [...collected, 'targetAWSRegion'];
 
   return serializeCsv(headers, rows);
 }

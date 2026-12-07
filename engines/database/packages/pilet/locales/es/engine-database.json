@@ -802,10 +802,79 @@
   "collector": {
     "selectDbType": "Elegir tipo de base de datos",
     "startButton": "Iniciar DB Collector",
-    "startButtonExisting": "Recopilar desde BD",
+    "startButtonExisting": "Recopilar más bases de datos",
     "startDescription": "Recopile automáticamente metadatos de la base de datos conectándose directamente a su base de datos.",
     "dbTypes": {
       "oracle": "Oracle Database"
+    },
+    "targets": {
+      "stepTitle": "Bases de datos",
+      "stepDescription": "Introduzca todas las bases de datos que se recopilarán y la configuración que comparten.",
+      "settingsHeader": "Configuración compartida",
+      "settingsDescription": "Se usa para todas las bases de datos de arriba, salvo que una fila indique otra cosa.",
+      "methodAutomatic": "Automático",
+      "methodAutomaticDescription": "MAT crea el usuario recopilador en cada base de datos con las credenciales de DBA de abajo. Donde el usuario ya existe, MAT lo usa tal como está.",
+      "methodManual": "Manual",
+      "methodManualDescription": "Un DBA crea el usuario recopilador. Si aún no está creado, elija «Generar script», pida a un DBA que ejecute el SQL en cada base de datos y continúe. Si ya existe, simplemente continúe.",
+      "creationPerRow": "Elegir el método de creación para cada base de datos",
+      "creationColumn": "Método de creación",
+      "dbaPerRow": "Introducir credenciales de DBA para cada base de datos",
+      "adminPerRow": "Introducir credenciales de administrador para cada servidor",
+      "serviceColumn": "Nombre de servicio / SID",
+      "header": "Bases de datos que se recopilarán",
+      "description": "Todas las bases de datos de esta lista se preparan y se recopilan juntas.",
+      "nameColumn": "Base de datos",
+      "addRow": "Añadir base de datos",
+      "remove": "Quitar",
+      "empty": "Todavía no hay bases de datos. Elija «Añadir base de datos»."
+    },
+    "collection": {
+      "connectionsHeader": "Bases de datos",
+      "statusColumn": "Estado",
+      "targetColumn": "Recopilando",
+      "status": {
+        "pending": "En espera",
+        "running": "Recopilando",
+        "completed": "Recopilada",
+        "failed": "Error"
+      },
+      "partialHeader": "No se pudieron recopilar algunas bases de datos",
+      "partialMessage": "La recopilación falló para {{failed}}. Puede importar las bases de datos recopiladas y añadir las demás más tarde ejecutando el recopilador de nuevo."
+    },
+    "review": {
+      "importCounts": "Se añadieron {{added}} bases de datos al inventario y se actualizaron {{updated}}. Se conservaron las que ya estaban.",
+      "sourceHostColumn": "Host de origen",
+      "conflictDuplicate": "Mismo nombre que {{other}} en esta recopilación",
+      "conflictExisting": "Mismo nombre que {{other}}, otra base de datos que ya está en el inventario",
+      "useSuggestion": "Usar {{suggestion}}",
+      "conflictsHeader": "{{count}} bases de datos necesitan otro identificador de base de datos",
+      "conflictsMessage": "Dos bases de datos no pueden compartir un identificador de base de datos: MAT nombra los recursos de AWS de cada una con él. Cambie el nombre de las filas resaltadas antes de importar.",
+      "duplicateServersHeader": "El mismo servidor se recopiló más de una vez",
+      "duplicateServersMessage": "{{servers}} procede de más de una conexión. Quite la conexión duplicada de la lista y vuelva a recopilar: el inventario guarda una fila por servidor."
+    },
+    "prepare": {
+      "stepTitle": "Preparación",
+      "stepDescription": "Crear el usuario recopilador y, después, conectar y comprobar los permisos, en todas las bases de datos a la vez.",
+      "header": "Preparación de cada base de datos",
+      "statusColumn": "Estado",
+      "errorColumn": "Motivo",
+      "status": {
+        "idle": "En espera",
+        "provisioning": "Creando usuario",
+        "saving": "Guardando conexión",
+        "testing": "Conectando",
+        "checking": "Comprobando permisos",
+        "ready": "Lista",
+        "failed": "Error",
+        "excluded": "Excluida"
+      },
+      "retry": "Reintentar las fallidas",
+      "exclude": "Excluir",
+      "include": "Incluir",
+      "someFailed": "No se pudieron preparar algunas bases de datos",
+      "someFailedMessage": "{{ready}} listas, {{failed}} con error. Vuelva atrás para corregir una fila con error, reinténtela cuando haya resuelto la causa o exclúyala. «Siguiente» recopila las que están listas.",
+      "allReady": "Todas las bases de datos están listas para recopilar.",
+      "noneReady": "Ninguna base de datos está lista. Corrija primero las filas con error o reinténtelas."
     }
   },
   "oracleCollector": {
@@ -820,16 +889,10 @@
       "optional": "opcional"
     },
     "steps": {
-      "userSetup": "Crear usuario",
-      "connection": "Conectar y probar",
-      "permissionCheck": "Verificar permisos",
       "collection": "Recopilar datos",
       "reviewImport": "Revisar e importar"
     },
     "stepDescriptions": {
-      "userSetup": "Cree un usuario de Oracle dedicado que el recopilador usa para leer metadatos. Solo se leen las vistas del sistema, nunca los datos de la aplicación.",
-      "connection": "Verifique que el recopilador puede alcanzar la base de datos Oracle de origen con el usuario creado en el paso anterior.",
-      "permissionCheck": "Confirme que el usuario del recopilador puede leer todas las vistas del sistema necesarias para la recopilación de metadatos.",
       "collection": "Ejecute la recopilación de metadatos de solo lectura en la base de datos de origen. Puede tardar unos minutos.",
       "reviewImport": "Revise las instancias recopiladas e impórtelas al inventario de la migración."
     },
@@ -839,100 +902,29 @@
     "startDescription": "Recopile automáticamente metadatos de la base de datos conectándose directamente a su base de datos Oracle.",
     "userSetup": {
       "infoAlert": "Cree un usuario de base de datos dedicado para el Oracle Data Collector. Este usuario necesita acceso de solo lectura a las vistas del sistema para la recopilación de metadatos.",
-      "connectionDetailsHeader": "Conexión a base de datos Oracle",
-      "connectionDetailsDescription": "Ingrese los detalles de conexión de la base de datos Oracle de origen donde se creará el usuario recopilador.",
       "hostLabel": "Host",
-      "hostDescription": "Nombre de host o dirección IP del servidor de base de datos Oracle.",
       "portLabel": "Puerto",
-      "portDescription": "Puerto de escucha de Oracle (predeterminado: 1521).",
       "connectMethodLabel": "Método de conexión",
       "serviceName": "Service Name",
       "sid": "SID",
-      "serviceNameLabel": "Service Name",
-      "serviceNameDescription": "El Service Name de Oracle utilizado para conectarse a la base de datos.",
-      "sidLabel": "SID",
-      "sidDescription": "El identificador de sistema Oracle (SID) de la instancia de base de datos.",
-      "creationMethodHeader": "Configuración del usuario recopilador",
-      "creationMethodDescription": "Se creará un usuario Oracle dedicado con privilegios de solo lectura para la recopilación de metadatos. Elija cómo crear este usuario.",
       "creationMethodLabel": "Método de creación",
-      "creationMethodFieldDescription": "Elija cómo crear el usuario recopilador.",
-      "methodScript": "Mostrar script SQL (manual)",
-      "methodScriptDescription": "Genere un script SQL. Cópielo y ejecútelo manualmente en SQL*Plus o SQL Developer como DBA.",
-      "methodAutomatic": "Ejecución automática",
-      "methodAutomaticDescription": "Proporcione las credenciales de DBA existentes a continuación. La herramienta se conectará y creará el usuario automáticamente.",
       "collectorUsernameLabel": "Nombre de usuario recopilador",
       "collectorUsernameDescription": "El nuevo usuario Oracle a crear para la recopilación de datos. Este usuario tendrá acceso de solo lectura a las vistas del sistema.",
       "collectorPasswordLabel": "Contraseña del recopilador",
       "collectorPasswordDescription": "Contraseña para el nuevo usuario recopilador. Debe cumplir los requisitos de la política de contraseñas de Oracle.",
       "generateScript": "Generar script",
-      "copyScript": "Copiar script",
-      "scriptCopied": "¡Copiado!",
-      "dbaCredentialsHeader": "Credenciales de DBA",
-      "dbaCredentialsDescription": "Se requiere un usuario Oracle existente con privilegios de DBA (p. ej., SYS, SYSTEM) para crear el usuario recopilador.",
       "dbaUsernameLabel": "Nombre de usuario DBA",
       "dbaUsernameDescription": "Un usuario Oracle existente con privilegios CREATE USER y GRANT (p. ej., SYSTEM).",
       "dbaPasswordLabel": "Contraseña de DBA",
-      "dbaPasswordDescription": "Contraseña para el usuario DBA indicado.",
       "userScopeLabel": "Alcance del usuario",
-      "userScopeDescription": "Elija si crear un usuario local de PDB o un usuario común de CDB con acceso a todos los PDB.",
       "scopePdb": "Usuario local de PDB",
-      "scopePdbDescription": "Crea un usuario en un único PDB. El Service Name debe apuntar al PDB de destino.",
-      "scopeCdb": "Usuario común de CDB (prefijo C##)",
-      "scopeCdbDescription": "Crea un usuario común en el root del CDB con acceso a todos los PDB. Útil para entornos multi-PDB.",
-      "cdbUsernamePreview": "El usuario se creará como: {{username}}",
-      "cdbWarningPdb": "El Service Name anterior debe apuntar a un PDB (p. ej., FREEPDB1), no al root del CDB (p. ej., FREE). Si necesita crear un usuario en el root del CDB, cambie al modo de usuario común de CDB.",
-      "cdbInfoCdb": "El Service Name debe apuntar al root del CDB (p. ej., FREE), no a un PDB. El usuario común será accesible desde todos los PDB.",
-      "executeProvision": "Crear usuario",
-      "provisionSuccess": "Usuario {{username}} creado exitosamente.",
-      "provisionFailed": "Error al crear el usuario",
-      "setupCompleteSuccess": "Configuración de usuario completa. Elija Siguiente para continuar.",
-      "setupIncompleteError": "Complete la configuración del usuario antes de continuar. Genere un script o cree el usuario primero.",
-      "setupIncompleteHint": "Genere un script SQL o cree el usuario automáticamente para continuar al siguiente paso.",
-      "validationRequired": "Este campo es obligatorio.",
-      "validationHostRequired": "El host es obligatorio",
-      "validationServiceRequired": "El Service Name / SID es obligatorio",
-      "validationPasswordRequired": "La contraseña del recopilador es obligatoria",
-      "validationDbaUsernameRequired": "El nombre de usuario DBA es obligatorio",
-      "validationDbaPasswordRequired": "La contraseña de DBA es obligatoria"
+      "scopeCdb": "Usuario común de CDB (prefijo C##)"
     },
     "connection": {
-      "detailsHeader": "Detalles de conexión",
-      "configHeader": "Configuración",
       "oracleVersionLabel": "Versión de Oracle",
       "version12c": "Oracle 12c o posterior",
       "version11g": "Oracle 11g",
-      "usernameLabel": "Nombre de usuario",
-      "passwordLabel": "Contraseña",
-      "skipPdbDiscovery": "Omitir descubrimiento de PDB (para entornos sin CDB)",
-      "testConnection": "Probar conexión",
-      "testSuccess": "Conexión exitosa. Puede continuar al siguiente paso.",
-      "testFailed": "Error en la prueba de conexión",
-      "testFailedGeneric": "No es posible conectarse a la base de datos Oracle. Verifique los detalles de conexión y las credenciales.",
-      "setupCompleteSuccess": "Prueba de conexión exitosa. Elija Siguiente para continuar.",
-      "setupIncompleteError": "Pruebe la conexión antes de continuar. Elija \"Probar conexión\" primero.",
-      "setupIncompleteHint": "Pruebe la conexión para verificar su configuración antes de continuar al siguiente paso."
-    },
-    "permissionCheck": {
-      "noConnection": "No hay ninguna conexión configurada. Regrese y configure una conexión.",
-      "checking": "Verificando permisos...",
-      "errorHeader": "Error en la verificación de permisos",
-      "environmentHeader": "Información del entorno",
-      "version": "Versión de Oracle",
-      "instanceName": "Nombre de instancia",
-      "hostName": "Nombre de host",
-      "databaseName": "Nombre de base de datos",
-      "cdb": "Base de datos contenedora (CDB)",
-      "rac": "Real Application Clusters (RAC)",
-      "awr": "Automatic Workload Repository (AWR)",
-      "pdbs": "Pluggable Databases",
-      "permissionsHeader": "Permisos",
-      "viewColumn": "Vista / Tabla",
-      "requiredColumn": "Requerido",
-      "statusColumn": "Estado",
-      "allGranted": "Todos los permisos han sido concedidos. Puede continuar con la recopilación de datos.",
-      "optionalMissing": "{{count}} permisos opcionales no han sido concedidos. La recopilación continuará con datos limitados.",
-      "requiredMissing": "Faltan permisos requeridos",
-      "requiredMissingMessage": "{{count}} permisos requeridos no han sido concedidos. Conceda los permisos necesarios y vuelva a intentarlo."
+      "skipPdbDiscovery": "Omitir descubrimiento de PDB (para entornos sin CDB)"
     },
     "collection": {
       "progressLabel": "Progreso de recopilación de datos",
@@ -960,7 +952,7 @@
       "selectRegion": "Elija una región",
       "totalRecords": "Total de registros",
       "targetRegion": "Región destino",
-      "importInfo": "Al importar se cargarán los datos recopilados como una nueva revisión CSV en el inventario de Descubrimiento. Puede revisar y editar los datos después de la importación.",
+      "importInfo": "Al importar se añaden las bases de datos recopiladas al inventario de Descubrimiento y se actualizan las que ya estaban. Las demás bases de datos del inventario se conservan. Puede revisar y editar los datos después de la importación.",
       "importButton": "Importar a Descubrimiento",
       "importSuccess": "Importación exitosa",
       "importSuccessMessage": "Los datos recopilados han sido importados al inventario de Descubrimiento.",
@@ -1714,6 +1706,11 @@
       "performance": {
         "title": "Métricas de rendimiento"
       }
+    }
+  },
+  "sqlServerCollector": {
+    "review": {
+      "importInfo": "Al importar se añaden las bases de datos recopiladas al inventario de Descubrimiento y se actualizan las que ya estaban. Las demás bases de datos del inventario se conservan. Puede revisar y editar los datos después de la importación."
     }
   }
 }
