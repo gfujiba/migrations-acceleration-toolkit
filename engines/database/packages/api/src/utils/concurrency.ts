@@ -61,3 +61,45 @@ export function oneAtATimePerKey(): <T>(
     }
   };
 }
+
+/**
+ * A gate that lets at most `limit` pieces of work with the same key run at
+ * once, in the order they arrived; work under different keys never waits for
+ * each other. Work that ends hands its slot straight to the next in line, so
+ * a newcomer never slips in ahead of one already waiting. A failure frees its
+ * slot like a success does.
+ */
+export function limitPerKey(
+  limit: number,
+): <T>(key: string, work: () => Promise<T>) => Promise<T> {
+  const max = Math.max(1, Math.floor(limit));
+  const keys = new Map<
+    string,
+    { running: number; waiting: Array<() => void> }
+  >();
+  return async (key, work) => {
+    let state = keys.get(key);
+    if (!state) {
+      state = { running: 0, waiting: [] };
+      keys.set(key, state);
+    }
+    const slot = state;
+    if (slot.running < max) slot.running++;
+    else await new Promise<void>((resolve) => slot.waiting.push(resolve));
+    try {
+      return await work();
+    } finally {
+      const next = slot.waiting.shift();
+      if (next) next();
+      else if (--slot.running === 0) keys.delete(key);
+    }
+  };
+}
+
+/** `limitPerKey` with one key: at most `limit` pieces of work at once. */
+export function createLimiter(
+  limit: number,
+): <T>(work: () => Promise<T>) => Promise<T> {
+  const run = limitPerKey(limit);
+  return (work) => run('', work);
+}

@@ -28,10 +28,8 @@ import {
   deleteConnection as deleteConnectionFn,
 } from '../oracle-collector/connection-manager.js';
 import { credentialStore } from '../oracle-collector/credential-store.js';
-import {
-  buildConnectString,
-  runSqlInline,
-} from '../oracle-collector/sqlplus-executor.js';
+import { buildConnectString } from '../oracle-collector/sqlplus-executor.js';
+import { runSqlInline } from '../oracle-collector/collector-sqlplus.js';
 import {
   generateUserCreationScript,
   provisionUser as provisionUserFn,

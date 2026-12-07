@@ -59,6 +59,7 @@ let tmpDir: string;
 
 const CONNECTION_ID = '550e8400-e29b-41d4-a716-446655440000';
 const CONNECTION_ID_2 = '660e8400-e29b-41d4-a716-446655440001';
+const CONNECTION_ID_3 = '770e8400-e29b-41d4-a716-446655440002';
 const TOKEN = 'test-token-123';
 const MIGRATION_ID = 'migration-001';
 const CALLBACK_URL = 'https://mat.example.com/callback';
@@ -603,6 +604,181 @@ describe('multiple connections', () => {
     expect(lines.slice(1).map((r) => r.split(',').at(-1))).toEqual([
       CONNECTION_ID,
       CONNECTION_ID_2,
+    ]);
+  });
+});
+
+describe('running connections in parallel', () => {
+  /**
+   * Make each connection test take 10 ms and record, per Source host, how many
+   * were inside one at the same time.
+   */
+  function trackOverlap(sqlplusMs = 10) {
+    const running = new Map<string, number>();
+    const peakByHost = new Map<string, number>();
+    let runningAll = 0;
+    let peakAll = 0;
+    mockBuildConnectString.mockImplementation(
+      (_u: string, _p: string, host: string) => host,
+    );
+    mockRunSqlInline.mockImplementation(async (host: string) => {
+      const now = (running.get(host) ?? 0) + 1;
+      running.set(host, now);
+      peakByHost.set(host, Math.max(peakByHost.get(host) ?? 0, now));
+      peakAll = Math.max(peakAll, ++runningAll);
+      await new Promise((r) => setTimeout(r, sqlplusMs));
+      running.set(host, (running.get(host) ?? 1) - 1);
+      runningAll--;
+      return makeSuccessResult();
+    });
+    return { peakByHost, peakAll: () => peakAll };
+  }
+
+  const HOSTS: Record<string, string> = {
+    [CONNECTION_ID]: 'db-a.example.com',
+    [CONNECTION_ID_2]: 'db-b.example.com',
+  };
+
+  it('collects connections on different Source hosts at the same time', async () => {
+    const overlap = trackOverlap();
+    mockGetConnection.mockImplementation((id: string) =>
+      Promise.resolve(makeConnectionConfig(id, { name: id, host: HOSTS[id] })),
+    );
+    mockGetCredentials.mockResolvedValue(makeCredentials());
+    mockDiscoverEnvironment.mockResolvedValue(makeNonCdbEnvironment());
+
+    await startCollection(TOKEN, MIGRATION_ID, CALLBACK_URL, [
+      CONNECTION_ID,
+      CONNECTION_ID_2,
+    ]);
+    await waitForCompletion(TOKEN);
+
+    expect(overlap.peakAll()).toBe(2);
+    const state = await readCollectionTaskState(TOKEN);
+    expect(state.status).toBe('completed');
+  });
+
+  it('collects at most two connections at a time per Source host, whatever its case or spaces', async () => {
+    const overlap = trackOverlap();
+    const hosts: Record<string, string> = {
+      [CONNECTION_ID]: 'db.example.com',
+      [CONNECTION_ID_2]: ' DB.example.com ',
+      [CONNECTION_ID_3]: 'Db.Example.Com',
+    };
+    mockGetConnection.mockImplementation((id: string) =>
+      Promise.resolve(makeConnectionConfig(id, { name: id, host: hosts[id] })),
+    );
+    mockGetCredentials.mockResolvedValue(makeCredentials());
+    mockDiscoverEnvironment.mockResolvedValue(makeNonCdbEnvironment());
+
+    await startCollection(TOKEN, MIGRATION_ID, CALLBACK_URL, [
+      CONNECTION_ID,
+      CONNECTION_ID_2,
+      CONNECTION_ID_3,
+    ]);
+    await waitForCompletion(TOKEN);
+
+    expect(overlap.peakAll()).toBe(2);
+    const state = await readCollectionTaskState(TOKEN);
+    expect(state.status).toBe('completed');
+  });
+
+  it('counts one host across collections running together', async () => {
+    // Long enough for every collection to reach its first sqlplus
+    const overlap = trackOverlap(3_000);
+    mockGetConnection.mockImplementation((id: string) =>
+      Promise.resolve(makeConnectionConfig(id, { name: id })),
+    );
+    mockGetCredentials.mockResolvedValue(makeCredentials());
+    mockDiscoverEnvironment.mockResolvedValue(makeNonCdbEnvironment());
+
+    const tokens = ['token-one', 'token-two', 'token-three'];
+    const ids = [CONNECTION_ID, CONNECTION_ID_2, CONNECTION_ID_3];
+    for (let i = 0; i < tokens.length; i++) {
+      await startCollection(tokens[i], MIGRATION_ID, CALLBACK_URL, [ids[i]]);
+    }
+    for (const token of tokens) await waitForCompletion(token);
+
+    expect(overlap.peakByHost.get('db.example.com')).toBe(2);
+  });
+
+  it('keeps a connection waiting for an engine slot pending, and finishes even when the connections fill every slot', async () => {
+    // One slot and three connections on three hosts: each connection holds
+    // the slot for its whole collection, and its own sqlplus calls inside
+    // must not wait for a second one (that would hang forever).
+    vi.stubEnv('MAT_COLLECTOR_SQLPLUS_LIMIT', '1');
+    const overlap = trackOverlap();
+    const hosts: Record<string, string> = {
+      [CONNECTION_ID]: 'db-a.example.com',
+      [CONNECTION_ID_2]: 'db-b.example.com',
+      [CONNECTION_ID_3]: 'db-c.example.com',
+    };
+    mockGetConnection.mockImplementation((id: string) =>
+      Promise.resolve(makeConnectionConfig(id, { name: id, host: hosts[id] })),
+    );
+    mockGetCredentials.mockResolvedValue(makeCredentials());
+    // While the first connection discovers its environment, see what the
+    // others read as once the state has been written.
+    const seenWhileFirstRuns: string[][] = [];
+    mockDiscoverEnvironment.mockImplementation(
+      async (input: { connectionId: string }) => {
+        if (input.connectionId === CONNECTION_ID) {
+          await new Promise((r) => setTimeout(r, 2_500));
+          // The state file is written with real I/O; read until it shows
+          // this connection running.
+          let state = await readCollectionTaskState(TOKEN);
+          for (
+            let i = 0;
+            i < 100 && state.connections[0].status !== 'running';
+            i++
+          ) {
+            state = await readCollectionTaskState(TOKEN);
+          }
+          seenWhileFirstRuns.push(state.connections.map((c) => c.status));
+        }
+        return makeNonCdbEnvironment();
+      },
+    );
+
+    await startCollection(TOKEN, MIGRATION_ID, CALLBACK_URL, [
+      CONNECTION_ID,
+      CONNECTION_ID_2,
+      CONNECTION_ID_3,
+    ]);
+    await waitForCompletion(TOKEN);
+
+    expect(seenWhileFirstRuns).toEqual([['running', 'pending', 'pending']]);
+    expect(overlap.peakAll()).toBe(1);
+    const state = await readCollectionTaskState(TOKEN);
+    expect(state.status).toBe('completed');
+  });
+
+  it('a connection that fails does not hold up the next one on its host', async () => {
+    mockGetConnection.mockImplementation((id: string) =>
+      Promise.resolve(makeConnectionConfig(id, { name: id })),
+    );
+    mockGetCredentials.mockResolvedValue(makeCredentials());
+    mockDiscoverEnvironment.mockImplementation(
+      (input: { connectionId: string }) =>
+        input.connectionId === CONNECTION_ID
+          ? Promise.reject(new Error('Discovery failed'))
+          : Promise.resolve(makeNonCdbEnvironment()),
+    );
+
+    // The third waits for a slot on the shared host, freed by the failure
+    await startCollection(TOKEN, MIGRATION_ID, CALLBACK_URL, [
+      CONNECTION_ID,
+      CONNECTION_ID_2,
+      CONNECTION_ID_3,
+    ]);
+    await waitForCompletion(TOKEN);
+
+    const state = await readCollectionTaskState(TOKEN);
+    expect(state.status).toBe('partial');
+    expect(state.connections.map((c) => c.status)).toEqual([
+      'failed',
+      'completed',
+      'completed',
     ]);
   });
 });

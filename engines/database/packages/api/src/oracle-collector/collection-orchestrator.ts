@@ -10,15 +10,17 @@ import type {
 } from '../schema/oracle-collector.js';
 import { getConnection } from './connection-manager.js';
 import { credentialStore } from './credential-store.js';
+import { buildConnectString } from './sqlplus-executor.js';
 import {
-  buildConnectString,
+  holdCollectorSqlPlusSlot,
   runSqlFile,
   runSqlInline,
-} from './sqlplus-executor.js';
+} from './collector-sqlplus.js';
 import { discoverEnvironment } from './environment-discovery.js';
 import { mergeCsvFiles } from './csv-merger.js';
 import { assertCallbackUrlAllowed } from '../utils/callback-url.js';
 import { combineConnectionCsvs } from '../utils/combine-collection-csvs.js';
+import { limitPerKey } from '../utils/concurrency.js';
 import { formatSqlErrors } from '../utils/errors.js';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -69,6 +71,25 @@ const PHASE_WEIGHTS: ReadonlyArray<{
  * entry is removed once the collection settles.
  */
 const inFlightCollections = new Map<string, Promise<void>>();
+
+/**
+ * How many connections to one Source host are collected at once, across every
+ * collection in the engine. Several instances on one host, or the PDBs of one
+ * CDB, share its CPU and I/O; the scripts read mostly V$ views but also
+ * DBA_TABLES / DBA_TAB_COLUMNS, which grow with the table count. Not
+ * measured: the same number as DataPump's SOURCE_HOST_LIMIT, so that a CDB
+ * with many PDBs does not get a session per PDB at once. How many sqlplus run
+ * in total is `collector-sqlplus`'s gate, held by a connection for its whole
+ * collection: its scripts run one after another, so one slot is enough.
+ */
+export const COLLECTION_PER_SOURCE_HOST = 2;
+
+const perSourceHost = limitPerKey(COLLECTION_PER_SOURCE_HOST);
+
+/** The key a connection's Source host is queued under. */
+export function sourceHostQueueKey(host: string): string {
+  return host.trim().toLowerCase();
+}
 
 /**
  * Await the in-flight background collection for a token, if one is running.
@@ -427,8 +448,8 @@ async function runCollection(
       `[OracleCollector] Starting collection for migration ${migrationId}...`,
     );
 
-    // Collect each connection
-    for (const connectionId of connectionIds) {
+    // Collect the connections in parallel, each waiting for a slot on its host
+    const collectOne = async (connectionId: string): Promise<void> => {
       const outputDir = getOutputDir(token, connectionId);
 
       // Synchronous in-memory updater — no disk reads, no race conditions
@@ -446,16 +467,25 @@ async function runCollection(
       };
 
       try {
-        updateConnectionState((conn) => ({
-          ...conn,
-          status: 'running',
-          currentPhase: 'preflight',
-        }));
+        // Pending until both its host and the engine have a free slot, so a
+        // connection reads as running only once its sqlplus can start. The
+        // host slot is always taken first and the engine one never held
+        // while waiting for a host, so the two waits cannot form a cycle.
+        const { host } = await getConnection(connectionId);
+        await perSourceHost(sourceHostQueueKey(host), () =>
+          holdCollectorSqlPlusSlot(async () => {
+            updateConnectionState((conn) => ({
+              ...conn,
+              status: 'running',
+              currentPhase: 'preflight',
+            }));
 
-        await collectSingleConnection(
-          connectionId,
-          outputDir,
-          updateConnectionState,
+            await collectSingleConnection(
+              connectionId,
+              outputDir,
+              updateConnectionState,
+            );
+          }),
         );
       } catch (error) {
         const errorMessage =
@@ -475,7 +505,8 @@ async function runCollection(
           ],
         }));
       }
-    }
+    };
+    await Promise.all(connectionIds.map(collectOne));
 
     // Stop progress interval
     clearInterval(progressInterval);

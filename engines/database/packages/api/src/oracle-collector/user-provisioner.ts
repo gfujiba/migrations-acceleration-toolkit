@@ -8,7 +8,8 @@ import type {
   IProvisionResult,
   IUserScope,
 } from '../schema/oracle-collector.js';
-import { buildConnectString, runSqlInline } from './sqlplus-executor.js';
+import { buildConnectString } from './sqlplus-executor.js';
+import { runSqlInline } from './collector-sqlplus.js';
 
 // ─── CDB Common User Helper ─────────────────────────────────────────────────
 
