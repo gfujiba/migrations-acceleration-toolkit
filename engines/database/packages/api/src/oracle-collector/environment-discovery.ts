@@ -6,7 +6,8 @@ import path from 'node:path';
 import type { IEnvironmentInfo, IPdbInfo } from '../schema/oracle-collector.js';
 import { getConnection } from './connection-manager.js';
 import { credentialStore } from './credential-store.js';
-import { buildConnectString, runSqlFile } from './sqlplus-executor.js';
+import { buildConnectString } from './sqlplus-executor.js';
+import { runSqlFile } from './collector-sqlplus.js';
 import { formatSqlErrors } from '../utils/errors.js';
 
 // ─── SQL File Selection ─────────────────────────────────────────────────────

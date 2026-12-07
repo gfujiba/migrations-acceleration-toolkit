@@ -8,7 +8,11 @@
  * exceeds the limit, and error propagation.
  */
 import { describe, it, expect } from 'vitest';
-import { mapWithConcurrency } from './concurrency.js';
+import {
+  createLimiter,
+  limitPerKey,
+  mapWithConcurrency,
+} from './concurrency.js';
 
 describe('mapWithConcurrency', () => {
   it('preserves input order regardless of completion order', async () => {
@@ -58,5 +62,82 @@ describe('mapWithConcurrency', () => {
         return item;
       }),
     ).rejects.toThrow('boom');
+  });
+});
+
+describe('createLimiter', () => {
+  function deferred() {
+    let resolve!: () => void;
+    let reject!: (e: Error) => void;
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it('never runs more than the limit at once, and starts the rest in arrival order', async () => {
+    const limit = createLimiter(2);
+    const gates = [deferred(), deferred(), deferred(), deferred()];
+    const started: number[] = [];
+    let running = 0;
+    let peak = 0;
+    const all = gates.map((g, i) =>
+      limit(async () => {
+        started.push(i);
+        peak = Math.max(peak, ++running);
+        await g.promise;
+        running--;
+      }),
+    );
+    await Promise.resolve();
+    expect(started).toEqual([0, 1]);
+    gates[1].resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(started).toEqual([0, 1, 2]);
+    gates.forEach((g) => g.resolve());
+    await Promise.all(all);
+    expect(started).toEqual([0, 1, 2, 3]);
+    expect(peak).toBe(2);
+  });
+
+  it('frees the slot of work that fails', async () => {
+    const limit = createLimiter(1);
+    const failing = limit(() => Promise.reject(new Error('boom')));
+    await expect(failing).rejects.toThrow('boom');
+    await expect(limit(async () => 'next')).resolves.toBe('next');
+  });
+
+  it('treats a limit below one as one', async () => {
+    const limit = createLimiter(0);
+    await expect(limit(async () => 'ran')).resolves.toBe('ran');
+  });
+});
+
+describe('limitPerKey', () => {
+  it('limits each key on its own and never holds one key up for another', async () => {
+    const run = limitPerKey(2);
+    const peak = new Map<string, number>();
+    const running = new Map<string, number>();
+    const releases: Array<() => void> = [];
+    const work = (key: string) =>
+      run(key, async () => {
+        const now = (running.get(key) ?? 0) + 1;
+        running.set(key, now);
+        peak.set(key, Math.max(peak.get(key) ?? 0, now));
+        await new Promise<void>((r) => releases.push(r));
+        running.set(key, (running.get(key) ?? 1) - 1);
+      });
+    const all = ['a', 'a', 'a', 'b', 'b'].map(work);
+    await new Promise((r) => setTimeout(r, 0));
+    // Two of 'a' and both of 'b' started; the third 'a' waits
+    expect(releases).toHaveLength(4);
+    for (let next = releases.shift(); next; next = releases.shift()) {
+      next();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    await Promise.all(all);
+    expect(peak.get('a')).toBe(2);
+    expect(peak.get('b')).toBe(2);
   });
 });

@@ -8,7 +8,8 @@ import type {
 } from '../schema/oracle-collector.js';
 import { getConnection } from './connection-manager.js';
 import { credentialStore } from './credential-store.js';
-import { buildConnectString, runSqlInline } from './sqlplus-executor.js';
+import { buildConnectString } from './sqlplus-executor.js';
+import { runSqlInline } from './collector-sqlplus.js';
 import { discoverEnvironment } from './environment-discovery.js';
 
 // ─── Permission Targets ─────────────────────────────────────────────────────
