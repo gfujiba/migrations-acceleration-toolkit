@@ -27,7 +27,7 @@ interface CollectionConnectionState {
 }
 
 interface ProgressUpdate {
-  status: 'pending' | 'running' | 'completed' | 'failed';
+  status: 'pending' | 'running' | 'completed' | 'partial' | 'failed';
   progress: number;
   connections: CollectionConnectionState[];
 }
@@ -41,7 +41,8 @@ interface ErrorRow {
 export interface CollectionProgressStepProps {
   engineUrl: string;
   migrationId: string;
-  connectionId: string | null;
+  /** Every database on the collection's list, collected together. */
+  connectionIds: string[];
   collectionToken: string | null;
   onCollectionTokenSet: (token: string) => void;
   onCollectionCompleted: () => void;
@@ -50,7 +51,7 @@ export interface CollectionProgressStepProps {
 const CollectionProgressStep: React.FC<CollectionProgressStepProps> = ({
   engineUrl,
   migrationId,
-  connectionId,
+  connectionIds,
   collectionToken,
   onCollectionTokenSet,
   onCollectionCompleted,
@@ -92,8 +93,13 @@ const CollectionProgressStep: React.FC<CollectionProgressStepProps> = ({
   // unlike a ref. If a token already exists the collection was already started,
   // so we only subscribe. `startedRef` additionally blocks a same-mount double
   // invocation before the lifted state has propagated.
+  // The list is read once, when the collection starts.
+  const connectionIdsRef = useRef(connectionIds);
+  connectionIdsRef.current = connectionIds;
+
   useEffect(() => {
-    if (startedRef.current || collectionToken || !connectionId) return;
+    if (startedRef.current || collectionToken || connectionIds.length === 0)
+      return;
 
     startedRef.current = true;
     const token = crypto.randomUUID();
@@ -102,9 +108,9 @@ const CollectionProgressStep: React.FC<CollectionProgressStepProps> = ({
       token,
       callback: `${engineUrl}/api/callback`,
       migrationId,
-      connectionIds: [connectionId],
+      connectionIds: connectionIdsRef.current,
     });
-  }, [connectionId, collectionToken, engineUrl, migrationId]);
+  }, [connectionIds.length, collectionToken, engineUrl, migrationId]);
 
   // Subscribe to progress updates via WebSocket. Depends only on the token and
   // the (URL-keyed) client, so an unstable parent callback can't churn the
@@ -121,7 +127,9 @@ const CollectionProgressStep: React.FC<CollectionProgressStepProps> = ({
             const update = data as ProgressUpdate;
             setProgress(update);
             if (
-              (update.status === 'completed' || update.status === 'failed') &&
+              (update.status === 'completed' ||
+                update.status === 'partial' ||
+                update.status === 'failed') &&
               !completedNotifiedRef.current
             ) {
               completedNotifiedRef.current = true;
@@ -143,6 +151,7 @@ const CollectionProgressStep: React.FC<CollectionProgressStepProps> = ({
   const isRunning =
     progress.status === 'running' || progress.status === 'pending';
   const isCompleted = progress.status === 'completed';
+  const isPartial = progress.status === 'partial';
   const isFailed = progress.status === 'failed';
 
   const allErrors: ErrorRow[] = progress.connections.flatMap((conn) =>
@@ -160,7 +169,13 @@ const CollectionProgressStep: React.FC<CollectionProgressStepProps> = ({
   return (
     <SpaceBetween size="l">
       <ProgressBar
-        status={isCompleted ? 'success' : isFailed ? 'error' : 'in-progress'}
+        status={
+          isCompleted || isPartial
+            ? 'success'
+            : isFailed
+              ? 'error'
+              : 'in-progress'
+        }
         value={progress.progress}
         label={t('sqlServerCollector.collection.progressLabel')}
         description={
@@ -199,6 +214,61 @@ const CollectionProgressStep: React.FC<CollectionProgressStepProps> = ({
           })}
         </Alert>
       )}
+      {isPartial && (
+        <Alert type="warning" header={t('collector.collection.partialHeader')}>
+          {t('collector.collection.partialMessage', {
+            failed: progress.connections
+              .filter((c) => c.status === 'failed')
+              .map((c) => c.connectionName)
+              .join(', '),
+          })}
+        </Alert>
+      )}
+
+      {progress.connections.length > 1 && (
+        <Table
+          header={
+            <Header variant="h3" counter={`(${progress.connections.length})`}>
+              {t('collector.collection.connectionsHeader')}
+            </Header>
+          }
+          columnDefinitions={[
+            {
+              id: 'connection',
+              header: t('sqlServerCollector.collection.connectionColumn'),
+              cell: (item: CollectionConnectionState) => item.connectionName,
+            },
+            {
+              id: 'status',
+              header: t('collector.collection.statusColumn'),
+              cell: (item: CollectionConnectionState) => (
+                <StatusIndicator
+                  type={
+                    item.status === 'completed'
+                      ? 'success'
+                      : item.status === 'failed'
+                        ? 'error'
+                        : item.status === 'running'
+                          ? 'in-progress'
+                          : 'pending'
+                  }
+                >
+                  {t(`collector.collection.status.${item.status}`)}
+                </StatusIndicator>
+              ),
+            },
+            {
+              id: 'target',
+              header: t('collector.collection.targetColumn'),
+              cell: (item: CollectionConnectionState) =>
+                item.status === 'running' ? item.currentTarget || '-' : '-',
+            },
+          ]}
+          items={progress.connections}
+          variant="embedded"
+        />
+      )}
+
       {isFailed && (
         <Alert type="error" header={t('sqlServerCollector.collection.failed')}>
           {t('sqlServerCollector.collection.failedMessage')}

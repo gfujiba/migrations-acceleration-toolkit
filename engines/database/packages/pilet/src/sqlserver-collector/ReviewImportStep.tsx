@@ -36,6 +36,12 @@ export interface ReviewImportStepProps {
   importError: string | null;
   /** Rows the import left out, with why; the rest were imported. */
   importWarnings?: string[] | null;
+  /** How many servers the import added and updated. */
+  importCounts: { added: number; updated: number } | null;
+  /** Server names more than one row of the collection has. */
+  duplicateServers: string[];
+  /** The import was tried with a duplicate left: say so beside the table. */
+  importBlocked: boolean;
   onCollectedCsvLoaded: (collectedCsv: CollectionCsv) => void;
   onCollectedCsvError: (message: string) => void;
   onTargetRegionChange: (targetRegion: RegionOption) => void;
@@ -57,6 +63,9 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
   importCompleted,
   importError,
   importWarnings,
+  importCounts,
+  duplicateServers,
+  importBlocked,
   onCollectedCsvLoaded,
   onCollectedCsvError,
   onTargetRegionChange,
@@ -100,7 +109,9 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
           type="success"
           header={t('sqlServerCollector.review.importSuccess')}
         >
-          {t('sqlServerCollector.review.importSuccessMessage')}
+          {importCounts
+            ? t('collector.review.importCounts', importCounts)
+            : t('sqlServerCollector.review.importSuccessMessage')}
         </Alert>
         <UploadResultAlerts warnings={importWarnings} />
         <SpaceBetween direction="horizontal" size="xs">
@@ -161,6 +172,17 @@ const ReviewImportStep: React.FC<ReviewImportStepProps> = ({
 
   return (
     <SpaceBetween size="l">
+      {duplicateServers.length > 0 && (
+        <Alert
+          type={importBlocked ? 'error' : 'warning'}
+          header={t('collector.review.duplicateServersHeader')}
+        >
+          {t('collector.review.duplicateServersMessage', {
+            servers: [...new Set(duplicateServers)].join(', '),
+          })}
+        </Alert>
+      )}
+
       <Table
         header={
           <Header variant="h3" counter={`(${totalCount})`}>
